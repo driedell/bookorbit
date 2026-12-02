@@ -1272,8 +1272,13 @@
     {
       "idx": 181,
       "version": "7",
+<<<<<<< HEAD
       "when": 1796716345768,
       "tag": "0181_add_cawpile_ratings",
+=======
+      "when": 1796272041234,
+      "tag": "0181_add_custom_metadata_list_values",
+>>>>>>> 5fe6ed72 (feat(metadata): add list type for custom metadata chips)
       "breakpoints": true
     }
   ]
