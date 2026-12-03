@@ -245,13 +245,22 @@ const {
   updateAvailable: fanficUpdateAvailable,
   pullUnsupported: fanficPullUnsupported,
   pullPending: fanficPullPending,
+  pullBusy: fanficPullBusy,
+  pullProgressStage: fanficPullProgressStage,
+  pullProgressDetail: fanficPullProgressDetail,
+  pullProgressPercent: fanficPullProgressPercent,
   saving: fanficWatchSaving,
   pulling: fanficPulling,
   dismissing: fanficDismissing,
   setEnabled: setFanficWatchEnabled,
   requestPull: requestFanficPull,
   dismissUpdate: dismissFanficUpdate,
-} = useFanficWatch(bookRef)
+} = useFanficWatch(bookRef, {
+  onPullCompleted: (watch) => {
+    emit('saved', { ...props.book, fanficWatch: watch })
+    toast.success(t('fanficWatch.pullCompletedToast'))
+  },
+})
 
 async function handleFanficWatchToggle(next: boolean) {
   try {
@@ -2026,6 +2035,10 @@ watch(
           :update-available="fanficUpdateAvailable"
           :pull-unsupported="fanficPullUnsupported"
           :pull-pending="fanficPullPending"
+          :pull-busy="fanficPullBusy"
+          :pull-progress-stage="fanficPullProgressStage"
+          :pull-progress-detail="fanficPullProgressDetail"
+          :pull-progress-percent="fanficPullProgressPercent"
           :saving="fanficWatchSaving"
           :pulling="fanficPulling"
           :dismissing="fanficDismissing"

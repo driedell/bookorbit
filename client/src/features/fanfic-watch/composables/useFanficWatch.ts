@@ -1,6 +1,9 @@
-import { computed, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import type { BookDetail, FanficWatch, FanficWatchUpsertRequest } from '@bookorbit/types'
 import { apiJson } from '@/lib/api-json'
+import { wakeExtensionPendingPullDrain } from '../lib/extension-bridge'
+
+const PULL_POLL_MS = 1500
 
 function isLinkField(field: { key: string; label: string; type: string; value: unknown }): boolean {
   if (field.type !== 'url' || typeof field.value !== 'string' || !field.value.trim()) return false
@@ -9,13 +12,24 @@ function isLinkField(field: { key: string; label: string; type: string; value: u
   return key === 'link' || label === 'link'
 }
 
-export function useFanficWatch(book: Ref<BookDetail>) {
+/** Soft stage hints while waiting on the extension (before the first progress POST). */
+export function pullProgressStageKey(elapsedMs: number): 'waiting' | 'scrape' | 'epub' | 'upload' {
+  if (elapsedMs < 8_000) return 'waiting'
+  if (elapsedMs < 45_000) return 'scrape'
+  if (elapsedMs < 90_000) return 'epub'
+  return 'upload'
+}
+
+export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?: (watch: FanficWatch) => void }) {
   const watchState = ref<FanficWatch | null>(book.value.fanficWatch ?? null)
   const saving = ref(false)
   const pulling = ref(false)
   const dismissing = ref(false)
   const error = ref<string | null>(null)
+  const pullElapsedMs = ref(0)
   let syncingFromBook = false
+  let pullPollTimer: ReturnType<typeof setInterval> | null = null
+  let pullElapsedTimer: ReturnType<typeof setInterval> | null = null
 
   watch(
     () => book.value.fanficWatch,
@@ -36,6 +50,42 @@ export function useFanficWatch(book: Ref<BookDetail>) {
   const updateAvailable = computed(() => watchState.value?.updateAvailable === true)
   const pullUnsupported = computed(() => watchState.value?.pullUnsupported === true)
   const pullPending = computed(() => watchState.value?.pullRequestedAt != null)
+  const pullBusy = computed(() => pulling.value || pullPending.value)
+  const pullProgressPercent = computed(() => {
+    const raw = watchState.value?.pullProgressPercent
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : null
+  })
+  const pullProgressDetail = computed(() => watchState.value?.pullProgressDetail?.trim() || null)
+  const pullProgressStage = computed(() => {
+    const fromServer = watchState.value?.pullProgressStage?.trim()
+    if (fromServer) return fromServer
+    if (!pullPending.value) return null
+    return pullProgressStageKey(pullElapsedMs.value)
+  })
+
+  function stopPullPolling() {
+    if (pullPollTimer != null) {
+      clearInterval(pullPollTimer)
+      pullPollTimer = null
+    }
+    if (pullElapsedTimer != null) {
+      clearInterval(pullElapsedTimer)
+      pullElapsedTimer = null
+    }
+  }
+
+  function startPullPolling() {
+    stopPullPolling()
+    const startedAt = Date.parse(watchState.value?.pullRequestedAt ?? '') || Date.now()
+    pullElapsedMs.value = Math.max(0, Date.now() - startedAt)
+    pullElapsedTimer = setInterval(() => {
+      pullElapsedMs.value = Math.max(0, Date.now() - startedAt)
+    }, 500)
+    pullPollTimer = setInterval(() => {
+      void refreshWatch()
+    }, PULL_POLL_MS)
+    void refreshWatch()
+  }
 
   async function refreshWatch() {
     if (!canWatch.value) {
@@ -51,10 +101,30 @@ export function useFanficWatch(book: Ref<BookDetail>) {
     }
   }
 
+  watch(
+    pullPending,
+    (pending, wasPending) => {
+      if (pending) {
+        startPullPolling()
+        return
+      }
+      stopPullPolling()
+      pullElapsedMs.value = 0
+      if (wasPending && watchState.value) {
+        opts?.onPullCompleted?.(watchState.value)
+      }
+    },
+    { immediate: true },
+  )
+
   onMounted(() => {
     if (book.value.fanficWatch == null && canWatch.value) {
       void refreshWatch()
     }
+  })
+
+  onUnmounted(() => {
+    stopPullPolling()
   })
 
   async function setEnabled(next: boolean): Promise<FanficWatch> {
@@ -97,6 +167,7 @@ export function useFanficWatch(book: Ref<BookDetail>) {
         'fanficWatch.pullFailed',
       )
       watchState.value = result.watch
+      wakeExtensionPendingPullDrain()
       return result.watch
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to request pull'
@@ -136,6 +207,11 @@ export function useFanficWatch(book: Ref<BookDetail>) {
     updateAvailable,
     pullUnsupported,
     pullPending,
+    pullBusy,
+    pullProgressStage,
+    pullProgressDetail,
+    pullProgressPercent,
+    pullElapsedMs,
     saving,
     pulling,
     dismissing,

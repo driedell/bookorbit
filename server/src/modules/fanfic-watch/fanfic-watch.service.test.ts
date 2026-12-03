@@ -87,6 +87,36 @@ describe('FanficWatchService.reportUpdate', () => {
     expect(notifications.notify).not.toHaveBeenCalled();
   });
 
+  it('records pull progress while a pull is pending', async () => {
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      pullRequestedAt: new Date('2026-12-03T21:00:00.000Z'),
+      updateAvailable: true,
+    });
+
+    const watch = await service.reportPullProgress(5, user, {
+      stage: 'scrape',
+      detail: 'Fetching chapters…',
+      percent: 40,
+    });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        pullProgressStage: 'scrape',
+        pullProgressDetail: 'Fetching chapters…',
+        pullProgressPercent: 40,
+      }),
+    );
+    expect(watch.pullProgressStage).toBe('scrape');
+    expect(watch.pullProgressPercent).toBe(40);
+  });
+
   it('flags updateAvailable even when client sends unchanged=true after a lower baseline', async () => {
     repo.findByUserAndBook.mockResolvedValue({
       id: 5,

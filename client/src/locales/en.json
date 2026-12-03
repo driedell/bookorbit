@@ -20701,16 +20701,29 @@
     "newChapters": "New chapters are available on the source site.",
     "pullUpdate": "Pull update",
     "pullPending": "Waiting for extension",
+    "pullInProgress": "Pull in progress. Keep the BookOrbit extension available.",
     "dismiss": "Dismiss",
     "badge": "New",
     "enabledToast": "Watching for updates",
     "disabledToast": "Stopped watching",
     "pullRequestedToast": "Pull requested. Keep the BookOrbit extension available to finish.",
+    "pullCompletedToast": "Pull finished. EPUB replaced in place.",
     "dismissedToast": "Update dismissed",
     "bookPerFileWarning": "Pull update needs a book-per-folder library so reading progress can be preserved.",
     "upsertFailed": "Could not update the watch.",
     "pullFailed": "Could not request a pull update.",
     "dismissFailed": "Could not dismiss the update.",
-    "loadFailed": "Could not load watch status."
+    "loadFailed": "Could not load watch status.",
+    "pullProgress": {
+      "requesting": "Requesting pull…",
+      "waiting": "Waiting for the extension…",
+      "tab": "Opening the work page…",
+      "scrape": "Fetching chapters…",
+      "epub": "Building EPUB…",
+      "upload": "Uploading replace…",
+      "metadata": "Refreshing metadata…",
+      "done": "Finishing…",
+      "fail": "Pull failed. Try again or check the extension."
+    }
   }
 }
