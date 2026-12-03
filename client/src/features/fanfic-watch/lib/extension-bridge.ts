@@ -4,12 +4,28 @@ export const EXTENSION_ID_STORAGE_KEY = 'bookorbit:chromeExtensionId'
 /** Window / postMessage type the extension may send so the page learns its id. */
 export const EXTENSION_HELLO_MESSAGE_TYPE = 'BOOKORBIT_EXTENSION_HELLO'
 
-/** External wake: drain pending pulls (optional bookId scopes when the extension supports it). */
+/** Preferred wake after requestPull (extension 0.3.23+): book-scoped quiet Pull. */
+export const FANFIC_PULL_UPDATE = 'FANFIC_PULL_UPDATE' as const
+
+/** Fallback wake: drain pending pulls (optional bookId scopes the queue). */
 export const FANFIC_DRAIN_PENDING_PULLS = 'FANFIC_DRAIN_PENDING_PULLS' as const
+
+export type FanficPullUpdateMessage = {
+  type: typeof FANFIC_PULL_UPDATE
+  bookId: number
+  linkUrl?: string
+  libraryId?: number
+}
 
 export type FanficDrainPendingPullsMessage = {
   type: typeof FANFIC_DRAIN_PENDING_PULLS
   bookId?: number
+}
+
+export type WakeExtensionPullOptions = {
+  bookId: number
+  linkUrl?: string | null
+  libraryId?: number | null
 }
 
 type ChromeRuntime = {
@@ -22,6 +38,11 @@ let helloListenerInstalled = false
 function chromeRuntime(): ChromeRuntime | null {
   const chromeApi = (globalThis as { chrome?: { runtime?: ChromeRuntime } }).chrome
   return chromeApi?.runtime ?? null
+}
+
+function normalizePositiveInt(value: number | null | undefined): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined
+  return Math.trunc(value)
 }
 
 export function getChromeExtensionId(): string | null {
@@ -66,28 +87,50 @@ export function ensureExtensionHelloListener(): void {
   })
 }
 
-/**
- * Ask the extension to drain pending pulls immediately (avoids waiting up to ~1m for the alarm).
- * Pass `bookId` when waking from a specific Pull click; current extensions ignore unknown fields
- * and drain the full queue (includes that book). No-op when the extension id is unknown or
- * chrome.runtime is unavailable. Failures are silent: server queue + background drain remain.
- */
-export function wakeExtensionPendingPullDrain(bookId?: number): void {
+function sendExternalMessage(message: FanficPullUpdateMessage | FanficDrainPendingPullsMessage): boolean {
   ensureExtensionHelloListener()
   const extensionId = getChromeExtensionId()
   const runtime = chromeRuntime()
-  if (!extensionId || !runtime) return
-
-  const message: FanficDrainPendingPullsMessage = { type: FANFIC_DRAIN_PENDING_PULLS }
-  if (typeof bookId === 'number' && Number.isFinite(bookId) && bookId > 0) {
-    message.bookId = Math.trunc(bookId)
-  }
+  if (!extensionId || !runtime) return false
 
   try {
     runtime.sendMessage(extensionId, message, () => {
       void runtime.lastError
     })
+    return true
   } catch {
     // Extension missing or origin not externally_connectable
+    return false
   }
+}
+
+/**
+ * Prefer book-scoped `FANFIC_PULL_UPDATE` (extension 0.3.23+).
+ * Fall back to `FANFIC_DRAIN_PENDING_PULLS` with the same bookId when the primary send cannot start.
+ * Fire-and-forget: do not await Pull completion. Failures are silent — server queue + alarm remain.
+ */
+export function wakeExtensionPullUpdate(opts: WakeExtensionPullOptions): void {
+  const bookId = normalizePositiveInt(opts.bookId)
+  if (bookId == null) return
+
+  const pullMessage: FanficPullUpdateMessage = { type: FANFIC_PULL_UPDATE, bookId }
+  const linkUrl = typeof opts.linkUrl === 'string' ? opts.linkUrl.trim() : ''
+  if (linkUrl) pullMessage.linkUrl = linkUrl
+  const libraryId = normalizePositiveInt(opts.libraryId ?? undefined)
+  if (libraryId != null) pullMessage.libraryId = libraryId
+
+  if (sendExternalMessage(pullMessage)) return
+
+  sendExternalMessage({ type: FANFIC_DRAIN_PENDING_PULLS, bookId })
+}
+
+/**
+ * Ask the extension to drain pending pulls immediately (avoids waiting up to ~1m for the alarm).
+ * Prefer `wakeExtensionPullUpdate` after a Pull click; this remains for explicit drain wakes.
+ */
+export function wakeExtensionPendingPullDrain(bookId?: number): void {
+  const message: FanficDrainPendingPullsMessage = { type: FANFIC_DRAIN_PENDING_PULLS }
+  const normalized = normalizePositiveInt(bookId)
+  if (normalized != null) message.bookId = normalized
+  sendExternalMessage(message)
 }
