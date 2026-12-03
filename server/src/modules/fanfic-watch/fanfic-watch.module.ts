@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 
 import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { CustomMetadataModule } from '../custom-metadata/custom-metadata.module';
@@ -10,7 +10,7 @@ import { FanficWatchRepository } from './fanfic-watch.repository';
 import { FanficWatchService } from './fanfic-watch.service';
 
 @Module({
-  imports: [LibraryModule, CustomMetadataModule, NotificationModule, UploadModule, AppSettingsModule],
+  imports: [forwardRef(() => LibraryModule), CustomMetadataModule, NotificationModule, UploadModule, AppSettingsModule],
   controllers: [FanficWatchController],
   providers: [FanficWatchService, FanficWatchRepository],
   exports: [FanficWatchService],

@@ -13,6 +13,8 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { lstat, mkdtemp, rm, stat, rename } from 'fs/promises';
@@ -160,6 +162,7 @@ import { computeFileHash } from '../scanner/lib/hash';
 import { compareCfi } from '../position-converter/cfi.utils';
 import { PositionConverterService } from '../position-converter/position-converter.service';
 import { BookAliasService } from '../book-alias/book-alias.service';
+import { FanficWatchService } from '../fanfic-watch/fanfic-watch.service';
 
 type SeriesCollapseQueryOptions = {
   seriesSelectionFilter: GroupRule | undefined;
@@ -393,7 +396,9 @@ export class BookService {
     @Optional() private readonly bookAlias?: BookAliasService,
     @Optional() private readonly linkMembers?: BookLinkMembersRepository,
     @Optional() private readonly bookChanges?: BookChangesService,
-    @Optional() private readonly fanficWatchService?: import('../fanfic-watch/fanfic-watch.service').FanficWatchService,
+    @Optional()
+    @Inject(forwardRef(() => FanficWatchService))
+    private readonly fanficWatchService?: FanficWatchService,
   ) {
     this.appDataPath = this.config.get<string>('storage.appDataPath')!;
   }
@@ -2166,10 +2171,17 @@ export class BookService {
         postSaveMode: options.postSaveMode ?? 'schedule',
         chaptersSource: options.chaptersSource,
       });
+      if (dto.enableFanficWatch === true && this.fanficWatchService) {
+        await this.fanficWatchService.enableFromExtensionSend(id, user);
+      }
       this.logger.log(
-        `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} - metadata update completed`,
+        `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} enableFanficWatch=${dto.enableFanficWatch === true} - metadata update completed`,
       );
-      return { book: detail, write, libraryAutoWriteEnabled };
+      return {
+        book: dto.enableFanficWatch === true ? await this.getDetail(id, user) : detail,
+        write,
+        libraryAutoWriteEnabled,
+      };
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
       const errorMessage = sanitizeLogValue(err instanceof Error ? err.message : String(err));

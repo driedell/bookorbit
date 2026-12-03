@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import type { BookDetail, FanficWatch, FanficWatchUpsertRequest } from '@bookorbit/types'
 import { apiJson } from '@/lib/api-json'
 
@@ -15,11 +15,14 @@ export function useFanficWatch(book: Ref<BookDetail>) {
   const pulling = ref(false)
   const dismissing = ref(false)
   const error = ref<string | null>(null)
+  let syncingFromBook = false
 
   watch(
     () => book.value.fanficWatch,
     (value) => {
+      syncingFromBook = true
       watchState.value = value ?? null
+      syncingFromBook = false
     },
   )
 
@@ -34,13 +37,35 @@ export function useFanficWatch(book: Ref<BookDetail>) {
   const pullUnsupported = computed(() => watchState.value?.pullUnsupported === true)
   const pullPending = computed(() => watchState.value?.pullRequestedAt != null)
 
-  async function setEnabled(next: boolean) {
-    if (!canWatch.value || saving.value) return
+  async function refreshWatch() {
+    if (!canWatch.value) {
+      watchState.value = null
+      return null
+    }
+    try {
+      const result = await apiJson<FanficWatch | null>(`/api/v1/books/${book.value.id}/fanfic-watch`, { method: 'GET' }, 'fanficWatch.loadFailed')
+      if (!syncingFromBook) watchState.value = result
+      return result
+    } catch {
+      return watchState.value
+    }
+  }
+
+  onMounted(() => {
+    if (book.value.fanficWatch == null && canWatch.value) {
+      void refreshWatch()
+    }
+  })
+
+  async function setEnabled(next: boolean): Promise<FanficWatch> {
+    if (!canWatch.value || saving.value) {
+      throw new Error('Watch unavailable')
+    }
     saving.value = true
     error.value = null
     try {
       const body: FanficWatchUpsertRequest = { enabled: next }
-      watchState.value = await apiJson<FanficWatch>(
+      const result = await apiJson<FanficWatch>(
         `/api/v1/books/${book.value.id}/fanfic-watch`,
         {
           method: 'PUT',
@@ -49,6 +74,8 @@ export function useFanficWatch(book: Ref<BookDetail>) {
         },
         'fanficWatch.upsertFailed',
       )
+      watchState.value = result
+      return result
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to update watch'
       throw err
@@ -57,8 +84,10 @@ export function useFanficWatch(book: Ref<BookDetail>) {
     }
   }
 
-  async function requestPull() {
-    if (!enabled.value || pulling.value || pullUnsupported.value) return
+  async function requestPull(): Promise<FanficWatch> {
+    if (!enabled.value || pulling.value || pullUnsupported.value) {
+      throw new Error('Pull unavailable')
+    }
     pulling.value = true
     error.value = null
     try {
@@ -68,6 +97,7 @@ export function useFanficWatch(book: Ref<BookDetail>) {
         'fanficWatch.pullFailed',
       )
       watchState.value = result.watch
+      return result.watch
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to request pull'
       throw err
@@ -76,16 +106,20 @@ export function useFanficWatch(book: Ref<BookDetail>) {
     }
   }
 
-  async function dismissUpdate() {
-    if (!updateAvailable.value || dismissing.value) return
+  async function dismissUpdate(): Promise<FanficWatch> {
+    if (!updateAvailable.value || dismissing.value) {
+      throw new Error('Dismiss unavailable')
+    }
     dismissing.value = true
     error.value = null
     try {
-      watchState.value = await apiJson<FanficWatch>(
+      const result = await apiJson<FanficWatch>(
         `/api/v1/books/${book.value.id}/fanfic-watch/dismiss`,
         { method: 'POST' },
         'fanficWatch.dismissFailed',
       )
+      watchState.value = result
+      return result
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to dismiss update'
       throw err
@@ -109,5 +143,6 @@ export function useFanficWatch(book: Ref<BookDetail>) {
     setEnabled,
     requestPull,
     dismissUpdate,
+    refreshWatch,
   }
 }
