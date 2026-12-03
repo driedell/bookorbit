@@ -96,7 +96,9 @@ export class FanficWatchService {
   async upsert(bookId: number, user: RequestUser, dto: UpsertFanficWatchDto): Promise<FanficWatch> {
     const event = 'fanfic_watch.upsert';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] bookId=${bookId} userId=${user.id} enabled=${dto.enabled} - upsert fanfic watch started`);
+    this.logger.log(
+      `[${event}] [start] bookId=${bookId} userId=${user.id} enabled=${dto.enabled} baselineChapterCount=${dto.baselineChapterCount ?? 'omit'} - upsert fanfic watch started`,
+    );
 
     try {
       const placement = await this.requireBook(bookId, user);
@@ -171,13 +173,38 @@ export class FanficWatchService {
       }
 
       const now = new Date();
-      if (dto.unchanged === true) {
+      const hasBaseline = existing.baselineChapterCount != null || existing.baselineUpdatedAt != null || existing.baselineWordCount != null;
+
+      const remotePatch = {
+        ...(dto.site ? { site: dto.site } : {}),
+        ...(dto.chapterCount !== undefined ? { remoteChapterCount: dto.chapterCount } : {}),
+        ...(dto.updatedAt !== undefined ? { remoteUpdatedAt: dto.updatedAt ? new Date(dto.updatedAt) : null } : {}),
+        ...(dto.wordCount !== undefined ? { remoteWordCount: dto.wordCount } : {}),
+      };
+
+      // First successful check seeds baselines from remote meta. Never an "update".
+      // (Extension sends unchanged=true here; do not leave baselines null forever.)
+      if (!hasBaseline) {
         const row = await this.repo.update(existing.id, {
           lastCheckedAt: now,
-          ...(dto.site ? { site: dto.site } : {}),
-          ...(dto.chapterCount !== undefined ? { remoteChapterCount: dto.chapterCount } : {}),
-          ...(dto.updatedAt !== undefined ? { remoteUpdatedAt: dto.updatedAt ? new Date(dto.updatedAt) : null } : {}),
-          ...(dto.wordCount !== undefined ? { remoteWordCount: dto.wordCount } : {}),
+          ...remotePatch,
+          ...(dto.chapterCount !== undefined ? { baselineChapterCount: dto.chapterCount } : {}),
+          ...(dto.updatedAt !== undefined ? { baselineUpdatedAt: dto.updatedAt ? new Date(dto.updatedAt) : null } : {}),
+          ...(dto.wordCount !== undefined ? { baselineWordCount: dto.wordCount } : {}),
+        });
+        this.logger.log(
+          `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=false seededBaseline=true durationMs=${Date.now() - startedAt} - report fanfic update completed`,
+        );
+        return this.toWatch(row, placement);
+      }
+
+      // Server owns advance detection. Client `unchanged` is advisory only; a baseline PUT
+      // that the extension missed must still flag when remote chapters exceed baseline.
+      const advanced = this.didAdvance(existing, dto);
+      if (!advanced) {
+        const row = await this.repo.update(existing.id, {
+          lastCheckedAt: now,
+          ...remotePatch,
         });
         this.logger.log(
           `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=false durationMs=${Date.now() - startedAt} - report fanfic update completed`,
@@ -185,18 +212,17 @@ export class FanficWatchService {
         return this.toWatch(row, placement);
       }
 
-      const advanced = this.didAdvance(existing, dto);
       const dismissed =
         existing.dismissedRemoteChapterCount != null && dto.chapterCount != null && dto.chapterCount <= existing.dismissedRemoteChapterCount;
 
-      const shouldNotify = advanced && !dismissed && !existing.updateAvailable;
+      const shouldNotify = !dismissed && !existing.updateAvailable;
       const row = await this.repo.update(existing.id, {
         lastCheckedAt: now,
         ...(dto.site ? { site: dto.site } : {}),
         remoteChapterCount: dto.chapterCount ?? existing.remoteChapterCount,
         remoteUpdatedAt: dto.updatedAt !== undefined ? (dto.updatedAt ? new Date(dto.updatedAt) : null) : existing.remoteUpdatedAt,
         remoteWordCount: dto.wordCount ?? existing.remoteWordCount,
-        ...(advanced && !dismissed
+        ...(!dismissed
           ? {
               updateAvailable: true,
               updateAvailableAt: existing.updateAvailableAt ?? now,
@@ -224,7 +250,7 @@ export class FanficWatchService {
       }
 
       this.logger.log(
-        `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=${advanced} notified=${shouldNotify} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
+        `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=true notified=${shouldNotify} clientUnchanged=${dto.unchanged === true} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
       );
       return this.toWatch(row, placement);
     } catch (error) {
