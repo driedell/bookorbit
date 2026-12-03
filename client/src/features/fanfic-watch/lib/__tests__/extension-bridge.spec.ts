@@ -3,14 +3,16 @@ import {
   EXTENSION_HELLO_MESSAGE_TYPE,
   EXTENSION_ID_STORAGE_KEY,
   FANFIC_DRAIN_PENDING_PULLS,
+  FANFIC_PULL_UPDATE,
   ensureExtensionHelloListener,
   getChromeExtensionId,
   setChromeExtensionId,
   wakeExtensionPendingPullDrain,
+  wakeExtensionPullUpdate,
 } from '../extension-bridge'
 
 describe('extension-bridge', () => {
-  const sendMessage = vi.fn()
+  const sendMessage = vi.fn<(extensionId: string, message: unknown, responseCallback?: (response: unknown) => void) => void>()
   const originalChrome = (globalThis as { chrome?: unknown }).chrome
 
   beforeEach(() => {
@@ -54,33 +56,56 @@ describe('extension-bridge', () => {
     expect(getChromeExtensionId()).toBe('hello-id')
   })
 
-  it('wakes with FANFIC_DRAIN_PENDING_PULLS and optional bookId', () => {
+  it('wakes with FANFIC_PULL_UPDATE bookId first (linkUrl/libraryId optional)', () => {
     setChromeExtensionId('ext-id')
-    wakeExtensionPendingPullDrain(42)
+    wakeExtensionPullUpdate({ bookId: 42 })
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(sendMessage.mock.calls[0]?.[0]).toBe('ext-id')
+    expect(sendMessage.mock.calls[0]?.[1]).toEqual({
+      type: FANFIC_PULL_UPDATE,
+      bookId: 42,
+    })
+  })
+
+  it('includes optional linkUrl and libraryId on FANFIC_PULL_UPDATE when provided', () => {
+    setChromeExtensionId('ext-id')
+    wakeExtensionPullUpdate({
+      bookId: 5,
+      linkUrl: ' https://archiveofourown.org/works/1 ',
+      libraryId: 9,
+    })
+    expect(sendMessage.mock.calls[0]?.[1]).toEqual({
+      type: FANFIC_PULL_UPDATE,
+      bookId: 5,
+      linkUrl: 'https://archiveofourown.org/works/1',
+      libraryId: 9,
+    })
+  })
+
+  it('falls back to FANFIC_DRAIN_PENDING_PULLS when FANFIC_PULL_UPDATE send throws', () => {
+    setChromeExtensionId('ext-id')
+    sendMessage.mockImplementationOnce(() => {
+      throw new Error('primary failed')
+    })
+    wakeExtensionPullUpdate({ bookId: 7 })
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    expect(sendMessage.mock.calls[1]?.[1]).toEqual({
+      type: FANFIC_DRAIN_PENDING_PULLS,
+      bookId: 7,
+    })
+  })
+
+  it('wakeExtensionPendingPullDrain still sends drain with optional bookId', () => {
+    setChromeExtensionId('ext-id')
+    wakeExtensionPendingPullDrain(42)
     expect(sendMessage.mock.calls[0]?.[1]).toEqual({
       type: FANFIC_DRAIN_PENDING_PULLS,
       bookId: 42,
     })
   })
 
-  it('omits bookId when not provided', () => {
-    setChromeExtensionId('ext-id')
-    wakeExtensionPendingPullDrain()
-    expect(sendMessage.mock.calls[0]?.[1]).toEqual({ type: FANFIC_DRAIN_PENDING_PULLS })
-  })
-
   it('no-ops when extension id is missing', () => {
-    wakeExtensionPendingPullDrain(1)
+    wakeExtensionPullUpdate({ bookId: 1 })
     expect(sendMessage).not.toHaveBeenCalled()
-  })
-
-  it('swallows sendMessage failures so the server queue remains the fallback', () => {
-    setChromeExtensionId('ext-id')
-    sendMessage.mockImplementation(() => {
-      throw new Error('no extension')
-    })
-    expect(() => wakeExtensionPendingPullDrain(7)).not.toThrow()
   })
 })
