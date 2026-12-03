@@ -21,7 +21,7 @@ import { parseSpineIndexFromCfi, rescaleProgressPercentage } from './fanfic-cfi.
 import { detectFanficSite, isFanficLinkField } from './fanfic-site.utils';
 import type { ReportFanficUpdateDto } from './dto/report-fanfic-update.dto';
 import type { UpsertFanficWatchDto } from './dto/upsert-fanfic-watch.dto';
-import { FanficWatchRepository, type FanficWatchRow } from './fanfic-watch.repository';
+import { FanficWatchRepository, type FanficWatchRow, type NewFanficWatch } from './fanfic-watch.repository';
 
 @Injectable()
 export class FanficWatchService {
@@ -270,11 +270,44 @@ export class FanficWatchService {
     if (!existing || !existing.enabled) {
       throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
     }
+    const now = new Date();
     const row = await this.repo.update(existing.id, {
-      pullRequestedAt: new Date(),
+      pullRequestedAt: now,
+      pullProgressStage: 'waiting',
+      pullProgressDetail: null,
+      pullProgressPercent: null,
+      pullProgressAt: now,
     });
     const watch = this.toWatch(row, placement);
     return { watch, sourceUrl: row.sourceUrl, bookId };
+  }
+
+  async reportPullProgress(
+    bookId: number,
+    user: RequestUser,
+    dto: { stage: string; detail?: string | null; percent?: number | null },
+  ): Promise<FanficWatch> {
+    const placement = await this.requireBook(bookId, user);
+    const existing = await this.repo.findByUserAndBook(user.id, bookId);
+    if (!existing || !existing.enabled) {
+      throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
+    }
+    if (!existing.pullRequestedAt) {
+      throw new BadRequestException('No pull is in progress for this book.');
+    }
+    const now = new Date();
+    const row = await this.repo.update(existing.id, {
+      pullProgressStage: dto.stage,
+      pullProgressDetail: dto.detail?.trim() ? dto.detail.trim().slice(0, 500) : null,
+      pullProgressPercent: dto.percent ?? null,
+      pullProgressAt: now,
+      ...(dto.stage === 'fail'
+        ? {
+            pullRequestedAt: null,
+          }
+        : {}),
+    });
+    return this.toWatch(row, placement);
   }
 
   async dismiss(bookId: number, user: RequestUser): Promise<FanficWatch> {
@@ -286,6 +319,7 @@ export class FanficWatchService {
       updateAvailableAt: null,
       pullRequestedAt: null,
       dismissedRemoteChapterCount: existing.remoteChapterCount ?? existing.dismissedRemoteChapterCount,
+      ...this.clearedPullProgress(),
     });
     return this.toWatch(row, placement);
   }
@@ -379,6 +413,7 @@ export class FanficWatchService {
         lastPulledAt: now,
         lastCheckedAt: now,
         dismissedRemoteChapterCount: null,
+        ...this.clearedPullProgress(),
         baselineChapterCount: newChapterCount ?? existing.baselineChapterCount,
         baselineUpdatedAt:
           meta.updatedAt !== undefined
@@ -492,8 +527,21 @@ export class FanficWatchService {
       lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
       pullRequestedAt: row.pullRequestedAt?.toISOString() ?? null,
       lastPulledAt: row.lastPulledAt?.toISOString() ?? null,
+      pullProgressStage: row.pullProgressStage,
+      pullProgressDetail: row.pullProgressDetail,
+      pullProgressPercent: row.pullProgressPercent,
+      pullProgressAt: row.pullProgressAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private clearedPullProgress(): Pick<NewFanficWatch, 'pullProgressStage' | 'pullProgressDetail' | 'pullProgressPercent' | 'pullProgressAt'> {
+    return {
+      pullProgressStage: null,
+      pullProgressDetail: null,
+      pullProgressPercent: null,
+      pullProgressAt: null,
     };
   }
 }

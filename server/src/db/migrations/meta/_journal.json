@@ -1268,6 +1268,13 @@
       "when": 1796308482455,
       "tag": "0180_fanfic_watches",
       "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796334213821,
+      "tag": "0180_fanfic_watch_pull_progress",
+      "breakpoints": true
     }
   ]
 }

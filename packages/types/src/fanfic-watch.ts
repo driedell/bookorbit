@@ -1,6 +1,19 @@
 export const FANFIC_SITES = ["ao3", "ffn", "wattpad", "unknown"] as const;
 export type FanficSite = (typeof FANFIC_SITES)[number];
 
+/** Extension Pull stages posted to POST …/fanfic-watch/pull-progress. */
+export const FANFIC_PULL_PROGRESS_STAGES = [
+  "waiting",
+  "tab",
+  "scrape",
+  "epub",
+  "upload",
+  "metadata",
+  "done",
+  "fail",
+] as const;
+export type FanficPullProgressStage = (typeof FANFIC_PULL_PROGRESS_STAGES)[number];
+
 /** Per-user watch + baselines for a Linked fanfic book. */
 export type FanficWatch = {
   id: number;
@@ -24,8 +37,22 @@ export type FanficWatch = {
   lastCheckedAt: string | null;
   pullRequestedAt: string | null;
   lastPulledAt: string | null;
+  /** Live Pull progress from the extension (null fields until the first progress POST). */
+  pullProgressStage: FanficPullProgressStage | string | null;
+  pullProgressDetail: string | null;
+  /** 0–100 when known; null → UI shows an indeterminate bar. */
+  pullProgressPercent: number | null;
+  pullProgressAt: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** Body for POST /books/:bookId/fanfic-watch/pull-progress (extension → BookOrbit). */
+export type FanficWatchPullProgressRequest = {
+  stage: FanficPullProgressStage | string;
+  detail?: string | null;
+  /** Optional 0–100. Omit or null for indeterminate. */
+  percent?: number | null;
 };
 
 export type FanficWatchListResponse = {

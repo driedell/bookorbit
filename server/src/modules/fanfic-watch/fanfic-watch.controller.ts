@@ -11,6 +11,7 @@ import type { MultipartRequest } from '../../common/types/multipart-request';
 import type { RequestUser } from '../../common/types/request-user';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { ListFanficWatchesQueryDto } from './dto/list-fanfic-watches-query.dto';
+import { PullProgressDto } from './dto/pull-progress.dto';
 import { ReportFanficUpdateDto } from './dto/report-fanfic-update.dto';
 import { UpsertFanficWatchDto } from './dto/upsert-fanfic-watch.dto';
 import { FanficWatchService } from './fanfic-watch.service';
@@ -79,6 +80,14 @@ export class FanficWatchController {
   @HttpCode(HttpStatus.OK)
   requestPull(@Param('bookId', ParseIntPipe) bookId: number, @CurrentUser() user: RequestUser) {
     return this.fanficWatchService.requestPull(bookId, user);
+  }
+
+  /** Extension posts live Pull stages while draining pending pulls / offscreen Pull. */
+  @ResolvesMergedBook({ params: ['bookId'] })
+  @Post('books/:bookId/fanfic-watch/pull-progress')
+  @HttpCode(HttpStatus.OK)
+  reportPullProgress(@Param('bookId', ParseIntPipe) bookId: number, @Body() dto: PullProgressDto, @CurrentUser() user: RequestUser) {
+    return this.fanficWatchService.reportPullProgress(bookId, user, dto);
   }
 
   @ResolvesMergedBook({ params: ['bookId'] })
