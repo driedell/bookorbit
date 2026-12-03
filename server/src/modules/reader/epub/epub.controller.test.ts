@@ -20,24 +20,29 @@ describe('EpubController', () => {
 
   it('passes undefined fileId when query is absent', async () => {
     const user = { id: 5, isSuperuser: false, permissions: [] } as any;
-    epubService.getBookInfo.mockResolvedValue({ title: 'ok' });
+    const reply = { header: vi.fn() };
+    epubService.getBookInfo.mockResolvedValue({ title: 'ok', contentRevision: 'abc' });
 
-    await controller.getBookInfo(11, undefined, user);
+    await controller.getBookInfo(11, undefined, user, reply as any);
 
     expect(epubService.getBookInfo).toHaveBeenCalledWith(11, undefined, user);
+    expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'private, no-cache');
+    expect(reply.header).toHaveBeenCalledWith('ETag', '"abc"');
   });
 
   it('parses numeric fileId query values', async () => {
     const user = { id: 5, isSuperuser: false, permissions: [] } as any;
+    const reply = { header: vi.fn() };
     epubService.getBookInfo.mockResolvedValue({ title: 'ok' });
 
-    await controller.getBookInfo(11, ' 12 ', user);
+    await controller.getBookInfo(11, ' 12 ', user, reply as any);
 
     expect(epubService.getBookInfo).toHaveBeenCalledWith(11, 12, user);
   });
 
-  it.each(['abc', '12abc', '-1', '0'])('rejects invalid fileId query: %s', (fileId) => {
-    expect(() => controller.getBookInfo(11, fileId, { id: 5, isSuperuser: false, permissions: [] } as any)).toThrow(
+  it.each(['abc', '12abc', '-1', '0'])('rejects invalid fileId query: %s', async (fileId) => {
+    const reply = { header: vi.fn() };
+    await expect(controller.getBookInfo(11, fileId, { id: 5, isSuperuser: false, permissions: [] } as any, reply as any)).rejects.toThrow(
       new BadRequestException('Invalid fileId'),
     );
   });
@@ -61,7 +66,7 @@ describe('EpubController', () => {
     expect(epubService.streamFile).toHaveBeenCalledWith(9, 'OPS/text/Chapter 1.xhtml', 13, user);
     expect(reply.header).toHaveBeenNthCalledWith(1, 'Content-Type', 'application/xhtml+xml');
     expect(reply.header).toHaveBeenNthCalledWith(2, 'Content-Length', 321);
-    expect(reply.header).toHaveBeenNthCalledWith(3, 'Cache-Control', 'public, max-age=3600');
+    expect(reply.header).toHaveBeenNthCalledWith(3, 'Cache-Control', 'private, no-cache');
     expect(reply.send).toHaveBeenCalledWith(stream);
   });
 
@@ -184,7 +189,7 @@ describe('EpubController', () => {
 
     expect(reply.header).toHaveBeenCalledWith('Content-Type', 'application/xml');
     expect(reply.header).not.toHaveBeenCalledWith('Content-Length', expect.anything());
-    expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'public, max-age=3600');
+    expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'private, no-cache');
   });
 
   it('rejects malformed encoded file paths', async () => {

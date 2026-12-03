@@ -29,6 +29,8 @@ export interface EpubBookInfo {
   toc: EpubTocItem | null;
   metadata: Record<string, unknown>;
   coverPath: string | null;
+  /** File hash or mtime token; reader appends as `v=` so in-place replaces bust HTTP caches. */
+  contentRevision?: string | null;
 }
 
 export interface EpubMediaOverlayCapability {

@@ -347,8 +347,10 @@ export class EpubService {
   ) {}
 
   async getBookInfo(bookId: number, fileId: number | undefined, user: RequestUser): Promise<EpubBookInfo> {
-    const epubPath = await this.resolveEpubPath(bookId, fileId, user);
-    return (await this.getCachedEntry(epubPath)).info;
+    const resolved = await this.resolveEpubFile(bookId, fileId, user);
+    const cached = await this.getCachedEntry(resolved.readerPath);
+    const contentRevision = (typeof resolved.fileHash === 'string' && resolved.fileHash.trim()) || `${resolved.sizeBytes ?? 0}-${cached.mtime}`;
+    return { ...cached.info, contentRevision };
   }
 
   /** Drop a parsed EPUB after an in-place file replace so the next Read sees new spine/ToC. */

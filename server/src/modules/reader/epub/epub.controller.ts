@@ -11,8 +11,17 @@ export class EpubController {
   constructor(private readonly epubService: EpubService) {}
 
   @Get(':bookId/info')
-  getBookInfo(@Param('bookId', ParseIntPipe) bookId: number, @Query('fileId') fileId: string | undefined, @CurrentUser() user: RequestUser) {
-    return this.epubService.getBookInfo(bookId, this.parseFileId(fileId), user);
+  async getBookInfo(
+    @Param('bookId', ParseIntPipe) bookId: number,
+    @Query('fileId') fileId: string | undefined,
+    @CurrentUser() user: RequestUser,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const info = await this.epubService.getBookInfo(bookId, this.parseFileId(fileId), user);
+    // Same fileId after in-place replace; never let browsers keep a stale spine/ToC JSON.
+    reply.header('Cache-Control', 'private, no-cache');
+    if (info.contentRevision) reply.header('ETag', `"${info.contentRevision}"`);
+    return info;
   }
 
   @Get(':bookId/media-overlay')
