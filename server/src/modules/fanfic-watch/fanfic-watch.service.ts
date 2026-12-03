@@ -113,6 +113,7 @@ export class FanficWatchService {
       let row: FanficWatchRow;
 
       if (existing) {
+        const baselinesTouched = dto.baselineChapterCount !== undefined || dto.baselineUpdatedAt !== undefined || dto.baselineWordCount !== undefined;
         row = await this.repo.update(existing.id, {
           enabled: dto.enabled,
           sourceUrl: linkUrl,
@@ -120,6 +121,9 @@ export class FanficWatchService {
           ...(dto.baselineChapterCount !== undefined ? { baselineChapterCount: dto.baselineChapterCount } : {}),
           ...(dto.baselineUpdatedAt !== undefined ? { baselineUpdatedAt: dto.baselineUpdatedAt ? new Date(dto.baselineUpdatedAt) : null } : {}),
           ...(dto.baselineWordCount !== undefined ? { baselineWordCount: dto.baselineWordCount } : {}),
+          // Baseline reset (e.g. truncated stand-in) must clear a prior Dismiss so the next
+          // report-update can surface update-available again for the same remote chapter count.
+          ...(baselinesTouched ? { dismissedRemoteChapterCount: null } : {}),
           ...(dto.enabled === false ? { updateAvailable: false, updateAvailableAt: null, pullRequestedAt: null } : {}),
         });
       } else {
