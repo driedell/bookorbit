@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { NotificationType, type BookCard, type FanficSite, type FanficWatch } from '@bookorbit/types';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -33,7 +34,7 @@ export class FanficWatchService {
     private readonly notifications: NotificationService,
     private readonly generatedFiles: GeneratedBookFileService,
     private readonly appSettings: AppSettingsService,
-    private readonly epubService: EpubService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   async getForBook(bookId: number, user: RequestUser): Promise<FanficWatch | null> {
@@ -320,7 +321,12 @@ export class FanficWatchService {
         });
         replacedFileId = result.fileId;
         // Same path + fileId after replace; drop parsed spine/ToC so Read does not serve the old book.
-        this.epubService.invalidateCache(target.absolutePath);
+        // ModuleRef avoids FanficWatchModule ↔ EpubModule ↔ BookModule circular init.
+        try {
+          this.moduleRef.get(EpubService, { strict: false }).invalidateCache(target.absolutePath);
+        } catch {
+          // Reader module unavailable in some unit tests; next mtime/size miss still reparses.
+        }
       } catch (error) {
         if (error instanceof GeneratedFileError) {
           throw new BadRequestException(error.message);
