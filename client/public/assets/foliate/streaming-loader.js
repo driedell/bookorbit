@@ -8,19 +8,20 @@
  * @param {Function} [fetchFile] - Fetch implementation for file requests
  * @param {string} [bookType] - Optional book type for alternative format (e.g., 'EPUB')
  * @param {number|null} [fileId] - Optional specific file ID to stream (for books with multiple epub files)
+ * @param {string|null} [cacheKey] - Optional revision token appended as `v=` to bust HTTP caches after in-place replace
  * @returns {Object} Loader interface compatible with Foliate's EPUB class
  */
-export const makeStreamingLoader = (bookId, baseUrl, bookInfo, fetchFile = fetch, bookType = null, fileId = null) => {
+export const makeStreamingLoader = (bookId, baseUrl, bookInfo, fetchFile = fetch, bookType = null, fileId = null, cacheKey = null) => {
   const requestFile =
     typeof fetchFile === 'function'
-      ? fetchFile
+      ? (input, init) => fetchFile(input, { ...init, cache: 'no-store' })
       : typeof fetchFile === 'string' && fetchFile
         ? (input, init) => {
             const headers = new Headers(init?.headers)
             headers.set('Authorization', `Bearer ${fetchFile}`)
-            return fetch(input, { ...init, headers })
+            return fetch(input, { ...init, headers, cache: 'no-store' })
           }
-        : fetch
+        : (input, init) => fetch(input, { ...init, cache: 'no-store' })
   const OPTIONAL_TEXT_FILES = new Set([
     'META-INF/encryption.xml',
     'META-INF/com.apple.ibooks.display-options.xml',
@@ -44,6 +45,7 @@ export const makeStreamingLoader = (bookId, baseUrl, bookInfo, fetchFile = fetch
     const params = new URLSearchParams()
     if (bookType) params.append('bookType', bookType)
     if (fileId != null) params.append('fileId', String(fileId))
+    if (cacheKey) params.append('v', String(cacheKey))
     const qs = params.toString()
     if (qs) url += `?${qs}`
     return url

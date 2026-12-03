@@ -21,7 +21,7 @@ describe('makeStreamingLoader auth integration', () => {
 
   it('uses the supplied api fetcher so expired EPUB file requests refresh and retry', async () => {
     const calls: { url: string; auth: string | null }[] = []
-    const chapterUrl = '/api/v1/epub/42/file/text/chapter%201.xhtml?fileId=9'
+    const chapterUrl = '/api/v1/epub/42/file/text/chapter%201.xhtml?fileId=9&v=rev1'
     const fetchMock = vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const headers = new Headers(init?.headers)
@@ -44,7 +44,7 @@ describe('makeStreamingLoader auth integration', () => {
     globalThis.fetch = fetchMock as never
     setAccessToken('stale-token')
 
-    const loader = makeStreamingLoader(42, '/api/v1/epub', { manifest: [{ href: 'text/chapter 1.xhtml', size: 20 }] }, api, null, 9)
+    const loader = makeStreamingLoader(42, '/api/v1/epub', { manifest: [{ href: 'text/chapter 1.xhtml', size: 20 }] }, api, null, 9, 'rev1')
 
     await expect(loader.loadText('text/chapter 1.xhtml')).resolves.toBe('<html>chapter</html>')
     expect(calls).toEqual([
@@ -65,7 +65,7 @@ describe('makeStreamingLoader auth integration', () => {
     })
     globalThis.fetch = fetchMock as never
 
-    const loader = makeStreamingLoader(42, '/api/v1/epub', { manifest: [{ href: 'text/chapter 1.xhtml', size: 20 }] }, 'legacy-token', null, 9)
+    const loader = makeStreamingLoader(42, '/api/v1/epub', { manifest: [{ href: 'text/chapter 1.xhtml', size: 20 }] }, 'legacy-token', null, 9, null)
 
     await expect(loader.loadText('text/chapter 1.xhtml')).resolves.toBe('<html>chapter</html>')
     expect(calls).toEqual([{ url: chapterUrl, auth: 'Bearer legacy-token' }])

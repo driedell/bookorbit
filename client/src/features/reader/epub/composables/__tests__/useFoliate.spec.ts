@@ -97,6 +97,7 @@ describe('useFoliate.open', () => {
 
     vi.mocked(api).mockResolvedValue({
       ok: true,
+      headers: { get: vi.fn<(name: string) => string | null>().mockReturnValue(null) },
       json: vi.fn<() => Promise<unknown>>().mockResolvedValue({}),
     } as unknown as Response)
     vi.mocked(getAccessToken).mockReturnValue('reader-token')
@@ -126,10 +127,10 @@ describe('useFoliate.open', () => {
     await foliate.open(1, 2, 'epub', null, undefined)
 
     const makeStreamingBook = (window as unknown as { makeStreamingBook: ReturnType<typeof vi.fn> }).makeStreamingBook
-    expect(makeStreamingBook).toHaveBeenCalledWith(1, '/api/v1/epub', {}, expect.any(Function), null, 2)
+    expect(makeStreamingBook).toHaveBeenCalledWith(1, '/api/v1/epub', {}, expect.any(Function), null, 2, expect.any(String))
     const fetchFile = makeStreamingBook.mock.calls[0]![3] as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
     await fetchFile('/api/v1/epub/1/file/chapter.xhtml')
-    expect(api).toHaveBeenCalledWith('/api/v1/epub/1/file/chapter.xhtml', undefined)
+    expect(api).toHaveBeenCalledWith('/api/v1/epub/1/file/chapter.xhtml', { cache: 'no-store' })
   })
 
   it('passes a token-stringable fetcher for old cached Foliate assets', async () => {

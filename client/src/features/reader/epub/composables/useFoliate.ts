@@ -73,7 +73,8 @@ function applyEpubOpenOptions(book: unknown, options: EpubOpenOptions | undefine
 }
 
 function makeFoliateFetchFile(): FoliateFetchFile {
-  const fetchFile = ((input: RequestInfo | URL, init?: RequestInit) => api(input, init)) as FoliateFetchFile
+  // In-place Pull keeps the same fileId/URLs; never reuse a disk-cached nav/spine from before replace.
+  const fetchFile = ((input: RequestInfo | URL, init?: RequestInit) => api(input, { ...init, cache: 'no-store' })) as FoliateFetchFile
   const currentToken = () => getAccessToken() ?? ''
   fetchFile.toString = currentToken
   fetchFile[Symbol.toPrimitive] = currentToken
@@ -256,10 +257,12 @@ export function useFoliate(
       let shouldRestoreByFraction = false
 
       if (format === 'epub') {
-        const infoRes = await api(`/api/v1/epub/${bookId}/info?fileId=${fileId}`)
+        // Bust heuristic/HTTP caches: in-place Pull keeps the same fileId but changes bytes.
+        const infoRes = await api(`/api/v1/epub/${bookId}/info?fileId=${fileId}&v=${Date.now()}`, { cache: 'no-store' })
         if (!infoRes.ok) throw new Error(`Failed to fetch EPUB info: ${infoRes.status}`)
-        const bookInfo = await infoRes.json()
-        const rawLang = (bookInfo as EpubBookInfo)?.metadata?.language
+        const bookInfo = (await infoRes.json()) as EpubBookInfo
+        const cacheKey = bookInfo.contentRevision?.trim() || infoRes.headers?.get?.('etag')?.replaceAll('"', '') || String(Date.now())
+        const rawLang = bookInfo.metadata?.language
         bookLanguage.value = typeof rawLang === 'string' && rawLang ? (rawLang.split('-')[0] ?? 'en').toLowerCase() : 'en'
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const makeStreamingBook = (window as any).makeStreamingBook as
@@ -270,10 +273,11 @@ export function useFoliate(
               fetchFile: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
               bookType: null,
               fileId: number,
+              cacheKey?: string | null,
             ) => Promise<unknown>)
           | undefined
         if (!makeStreamingBook) throw new Error('makeStreamingBook not available')
-        const book = await makeStreamingBook(bookId, '/api/v1/epub', bookInfo, makeFoliateFetchFile(), null, fileId)
+        const book = await makeStreamingBook(bookId, '/api/v1/epub', bookInfo, makeFoliateFetchFile(), null, fileId, cacheKey)
         ensureMediaOverlayActiveClass(book)
         applyEpubOpenOptions(book, options)
         shouldRestoreByFraction = isFixedLayoutBook(book)
