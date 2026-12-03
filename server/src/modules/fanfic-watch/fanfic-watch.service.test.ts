@@ -99,7 +99,7 @@ describe('FanficWatchService.reportUpdate', () => {
       pullRequestedAt,
       updateAvailable: true,
     });
-    repo.update.mockImplementation((_id: number, values: Record<string, unknown>) =>
+    repo.update.mockImplementation(((_id: number, values: Record<string, unknown>) =>
       Promise.resolve({
         id: 5,
         userId: 1,
@@ -125,8 +125,7 @@ describe('FanficWatchService.reportUpdate', () => {
         createdAt: new Date('2026-12-03T00:00:00.000Z'),
         updatedAt: new Date('2026-12-03T00:00:00.000Z'),
         ...values,
-      }),
-    );
+      })) as typeof repo.update);
 
     const watch = await service.reportPullProgress(5, user, {
       stage: 'scrape',
