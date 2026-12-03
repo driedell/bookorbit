@@ -1,7 +1,7 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import type { BookDetail, FanficWatch, FanficWatchPullProgress, FanficWatchUpsertRequest } from '@bookorbit/types'
 import { apiJson } from '@/lib/api-json'
-import { wakeExtensionPendingPullDrain } from '../lib/extension-bridge'
+import { ensureExtensionHelloListener, wakeExtensionPendingPullDrain } from '../lib/extension-bridge'
 
 /** Poll often enough that chapter ticks (extension ~400ms throttle) stay visible. */
 const PULL_POLL_MS = 800
@@ -188,6 +188,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
   )
 
   onMounted(() => {
+    ensureExtensionHelloListener()
     if (book.value.fanficWatch == null && canWatch.value) {
       void refreshWatch()
     }
@@ -237,7 +238,8 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
         'fanficWatch.pullFailed',
       )
       watchState.value = result.watch
-      wakeExtensionPendingPullDrain()
+      // Quiet wake: extension drains pending pulls (incl. this book) without opening tabs/UI.
+      wakeExtensionPendingPullDrain(book.value.id)
       return result.watch
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to request pull'
