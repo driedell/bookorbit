@@ -13,8 +13,9 @@ function isLinkField(field: { key: string; label: string; type: string; value: u
 }
 
 /** Soft stage hints while waiting on the extension (before the first progress POST). */
-export function pullProgressStageKey(elapsedMs: number): 'waiting' | 'scrape' | 'epub' | 'upload' {
-  if (elapsedMs < 8_000) return 'waiting'
+export function pullProgressStageKey(elapsedMs: number): 'queued' | 'opening' | 'scrape' | 'epub' | 'upload' {
+  if (elapsedMs < 4_000) return 'queued'
+  if (elapsedMs < 8_000) return 'opening'
   if (elapsedMs < 45_000) return 'scrape'
   if (elapsedMs < 90_000) return 'epub'
   return 'upload'
@@ -52,12 +53,12 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
   const pullPending = computed(() => watchState.value?.pullRequestedAt != null)
   const pullBusy = computed(() => pulling.value || pullPending.value)
   const pullProgressPercent = computed(() => {
-    const raw = watchState.value?.pullProgressPercent
+    const raw = watchState.value?.pullProgress?.percent
     return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : null
   })
-  const pullProgressDetail = computed(() => watchState.value?.pullProgressDetail?.trim() || null)
+  const pullProgressDetail = computed(() => watchState.value?.pullProgress?.detail?.trim() || null)
   const pullProgressStage = computed(() => {
-    const fromServer = watchState.value?.pullProgressStage?.trim()
+    const fromServer = watchState.value?.pullProgress?.stage?.trim()
     if (fromServer) return fromServer
     if (!pullPending.value) return null
     return pullProgressStageKey(pullElapsedMs.value)

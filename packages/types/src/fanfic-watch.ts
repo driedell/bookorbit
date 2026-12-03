@@ -1,18 +1,25 @@
 export const FANFIC_SITES = ["ao3", "ffn", "wattpad", "unknown"] as const;
 export type FanficSite = (typeof FANFIC_SITES)[number];
 
-/** Extension Pull stages posted to POST …/fanfic-watch/pull-progress. */
-export const FANFIC_PULL_PROGRESS_STAGES = [
-  "waiting",
-  "tab",
-  "scrape",
-  "epub",
-  "upload",
-  "metadata",
-  "done",
-  "fail",
-] as const;
+/** Extension Pull stages posted to POST …/fanfic-watch/pull-progress (0.3.21+). */
+export const FANFIC_PULL_PROGRESS_STAGES = ["queued", "opening", "scrape", "epub", "upload", "metadata", "done", "error"] as const;
 export type FanficPullProgressStage = (typeof FANFIC_PULL_PROGRESS_STAGES)[number];
+
+export const FANFIC_PULL_PROGRESS_MODES = ["offscreen", "tab"] as const;
+export type FanficPullProgressMode = (typeof FANFIC_PULL_PROGRESS_MODES)[number];
+
+/** Live Pull progress from the extension (null when idle / pullRequestedAt is null). */
+export type FanficWatchPullProgress = {
+  stage: FanficPullProgressStage | string;
+  detail: string | null;
+  /** 0–100 when known; null → UI shows an indeterminate bar. */
+  percent: number | null;
+  current: number | null;
+  total: number | null;
+  mode: FanficPullProgressMode | string | null;
+  /** ISO-8601 set by BookOrbit when storing the progress POST. */
+  updatedAt: string;
+};
 
 /** Per-user watch + baselines for a Linked fanfic book. */
 export type FanficWatch = {
@@ -37,12 +44,8 @@ export type FanficWatch = {
   lastCheckedAt: string | null;
   pullRequestedAt: string | null;
   lastPulledAt: string | null;
-  /** Live Pull progress from the extension (null fields until the first progress POST). */
-  pullProgressStage: FanficPullProgressStage | string | null;
-  pullProgressDetail: string | null;
-  /** 0–100 when known; null → UI shows an indeterminate bar. */
-  pullProgressPercent: number | null;
-  pullProgressAt: string | null;
+  /** Nested progress while a pull is pending; null when idle. */
+  pullProgress: FanficWatchPullProgress | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -53,6 +56,9 @@ export type FanficWatchPullProgressRequest = {
   detail?: string | null;
   /** Optional 0–100. Omit or null for indeterminate. */
   percent?: number | null;
+  current?: number | null;
+  total?: number | null;
+  mode?: FanficPullProgressMode | string | null;
 };
 
 export type FanficWatchListResponse = {

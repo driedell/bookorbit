@@ -37,11 +37,15 @@ export const fanficWatches = pgTable(
     /** Set when BookOrbit asks the extension to full-scrape + replace; cleared after successful replace. */
     pullRequestedAt: timestamptz('pull_requested_at'),
     lastPulledAt: timestamptz('last_pulled_at'),
-    /** Extension Pull progress: tab|scrape|epub|upload|metadata|done|fail (or waiting). */
+    /** Extension Pull progress: queued|opening|scrape|epub|upload|metadata|done|error. */
     pullProgressStage: varchar('pull_progress_stage', { length: 32 }),
     pullProgressDetail: text('pull_progress_detail'),
     /** 0–100 when the extension knows a fraction; null → UI indeterminate bar. */
     pullProgressPercent: integer('pull_progress_percent'),
+    pullProgressCurrent: integer('pull_progress_current'),
+    pullProgressTotal: integer('pull_progress_total'),
+    /** How scrape is running: offscreen|tab. */
+    pullProgressMode: varchar('pull_progress_mode', { length: 16 }),
     pullProgressAt: timestamptz('pull_progress_at'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
@@ -64,5 +68,8 @@ export const fanficWatches = pgTable(
       'fanfic_watches_pull_progress_percent_chk',
       sql`${t.pullProgressPercent} is null or (${t.pullProgressPercent} >= 0 and ${t.pullProgressPercent} <= 100)`,
     ),
+    check('fanfic_watches_pull_progress_current_nonneg_chk', sql`${t.pullProgressCurrent} is null or ${t.pullProgressCurrent} >= 0`),
+    check('fanfic_watches_pull_progress_total_nonneg_chk', sql`${t.pullProgressTotal} is null or ${t.pullProgressTotal} >= 0`),
+    check('fanfic_watches_pull_progress_mode_chk', sql`${t.pullProgressMode} is null or ${t.pullProgressMode} in ('offscreen', 'tab')`),
   ],
 );
