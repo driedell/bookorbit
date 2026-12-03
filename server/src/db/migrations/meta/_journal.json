@@ -1296,6 +1296,13 @@
       "when": 1796800000002,
       "tag": "0184_fanfic_watch_pull_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1796800000003,
+      "tag": "0185_fanfic_watch_pull_progress_fields",
+      "breakpoints": true
     }
   ]
 }

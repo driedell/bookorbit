@@ -129,7 +129,7 @@ export class FanficWatchService {
           // Baseline reset (e.g. truncated stand-in) must clear a prior Dismiss so the next
           // report-update can surface update-available again for the same remote chapter count.
           ...(baselinesTouched ? { dismissedRemoteChapterCount: null } : {}),
-          ...(dto.enabled === false ? { updateAvailable: false, updateAvailableAt: null, pullRequestedAt: null } : {}),
+          ...(dto.enabled === false ? { updateAvailable: false, updateAvailableAt: null, pullRequestedAt: null, ...this.clearedPullProgress() } : {}),
         });
       } else {
         if (!dto.enabled) {
@@ -273,9 +273,12 @@ export class FanficWatchService {
     const now = new Date();
     const row = await this.repo.update(existing.id, {
       pullRequestedAt: now,
-      pullProgressStage: 'waiting',
+      pullProgressStage: 'queued',
       pullProgressDetail: null,
       pullProgressPercent: null,
+      pullProgressCurrent: null,
+      pullProgressTotal: null,
+      pullProgressMode: null,
       pullProgressAt: now,
     });
     const watch = this.toWatch(row, placement);
@@ -285,7 +288,14 @@ export class FanficWatchService {
   async reportPullProgress(
     bookId: number,
     user: RequestUser,
-    dto: { stage: string; detail?: string | null; percent?: number | null },
+    dto: {
+      stage: string;
+      detail?: string | null;
+      percent?: number | null;
+      current?: number | null;
+      total?: number | null;
+      mode?: string | null;
+    },
   ): Promise<FanficWatch> {
     const placement = await this.requireBook(bookId, user);
     const existing = await this.repo.findByUserAndBook(user.id, bookId);
@@ -300,12 +310,10 @@ export class FanficWatchService {
       pullProgressStage: dto.stage,
       pullProgressDetail: dto.detail?.trim() ? dto.detail.trim().slice(0, 500) : null,
       pullProgressPercent: dto.percent ?? null,
+      pullProgressCurrent: dto.current ?? null,
+      pullProgressTotal: dto.total ?? null,
+      pullProgressMode: dto.mode ?? null,
       pullProgressAt: now,
-      ...(dto.stage === 'fail'
-        ? {
-            pullRequestedAt: null,
-          }
-        : {}),
     });
     return this.toWatch(row, placement);
   }
@@ -527,20 +535,42 @@ export class FanficWatchService {
       lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
       pullRequestedAt: row.pullRequestedAt?.toISOString() ?? null,
       lastPulledAt: row.lastPulledAt?.toISOString() ?? null,
-      pullProgressStage: row.pullProgressStage,
-      pullProgressDetail: row.pullProgressDetail,
-      pullProgressPercent: row.pullProgressPercent,
-      pullProgressAt: row.pullProgressAt?.toISOString() ?? null,
+      pullProgress: this.toPullProgress(row),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
   }
 
-  private clearedPullProgress(): Pick<NewFanficWatch, 'pullProgressStage' | 'pullProgressDetail' | 'pullProgressPercent' | 'pullProgressAt'> {
+  private toPullProgress(row: FanficWatchRow): FanficWatch['pullProgress'] {
+    if (!row.pullRequestedAt || !row.pullProgressStage || !row.pullProgressAt) return null;
+    return {
+      stage: row.pullProgressStage,
+      detail: row.pullProgressDetail,
+      percent: row.pullProgressPercent,
+      current: row.pullProgressCurrent,
+      total: row.pullProgressTotal,
+      mode: row.pullProgressMode,
+      updatedAt: row.pullProgressAt.toISOString(),
+    };
+  }
+
+  private clearedPullProgress(): Pick<
+    NewFanficWatch,
+    | 'pullProgressStage'
+    | 'pullProgressDetail'
+    | 'pullProgressPercent'
+    | 'pullProgressCurrent'
+    | 'pullProgressTotal'
+    | 'pullProgressMode'
+    | 'pullProgressAt'
+  > {
     return {
       pullProgressStage: null,
       pullProgressDetail: null,
       pullProgressPercent: null,
+      pullProgressCurrent: null,
+      pullProgressTotal: null,
+      pullProgressMode: null,
       pullProgressAt: null,
     };
   }

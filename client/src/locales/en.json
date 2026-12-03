@@ -20716,14 +20716,14 @@
     "loadFailed": "Could not load watch status.",
     "pullProgress": {
       "requesting": "Requesting pull…",
-      "waiting": "Waiting for the extension…",
-      "tab": "Opening the work page…",
+      "queued": "Waiting for the extension…",
+      "opening": "Opening the work page…",
       "scrape": "Fetching chapters…",
       "epub": "Building EPUB…",
       "upload": "Uploading replace…",
       "metadata": "Refreshing metadata…",
       "done": "Finishing…",
-      "fail": "Pull failed. Try again or check the extension."
+      "error": "Pull failed. Try again or check the extension."
     }
   }
 }

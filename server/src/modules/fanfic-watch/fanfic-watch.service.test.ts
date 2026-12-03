@@ -88,6 +88,7 @@ describe('FanficWatchService.reportUpdate', () => {
   });
 
   it('records pull progress while a pull is pending', async () => {
+    const pullRequestedAt = new Date('2026-12-03T21:00:00.000Z');
     repo.findByUserAndBook.mockResolvedValue({
       id: 5,
       userId: 1,
@@ -95,26 +96,64 @@ describe('FanficWatchService.reportUpdate', () => {
       enabled: true,
       sourceUrl: 'https://archiveofourown.org/works/94638931',
       site: 'ao3',
-      pullRequestedAt: new Date('2026-12-03T21:00:00.000Z'),
+      pullRequestedAt,
       updateAvailable: true,
     });
+    repo.update.mockImplementation((_id: number, values: Record<string, unknown>) =>
+      Promise.resolve({
+        id: 5,
+        userId: 1,
+        bookId: 5,
+        enabled: true,
+        sourceUrl: 'https://archiveofourown.org/works/94638931',
+        site: 'ao3',
+        baselineChapterCount: null,
+        baselineUpdatedAt: null,
+        baselineWordCount: null,
+        remoteChapterCount: null,
+        remoteUpdatedAt: null,
+        remoteWordCount: null,
+        updateAvailable: true,
+        updateAvailableAt: null,
+        lastCheckedAt: null,
+        pullRequestedAt,
+        lastPulledAt: null,
+        dismissedRemoteChapterCount: null,
+        pullProgressCurrent: null,
+        pullProgressTotal: null,
+        pullProgressMode: null,
+        createdAt: new Date('2026-12-03T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-03T00:00:00.000Z'),
+        ...values,
+      }),
+    );
 
     const watch = await service.reportPullProgress(5, user, {
       stage: 'scrape',
-      detail: 'Fetching chapters…',
-      percent: 40,
+      detail: 'Fetching chapter 3/12…',
+      percent: 28,
+      current: 3,
+      total: 12,
+      mode: 'offscreen',
     });
 
     expect(repo.update).toHaveBeenCalledWith(
       5,
       expect.objectContaining({
         pullProgressStage: 'scrape',
-        pullProgressDetail: 'Fetching chapters…',
-        pullProgressPercent: 40,
+        pullProgressDetail: 'Fetching chapter 3/12…',
+        pullProgressPercent: 28,
+        pullProgressCurrent: 3,
+        pullProgressTotal: 12,
+        pullProgressMode: 'offscreen',
       }),
     );
-    expect(watch.pullProgressStage).toBe('scrape');
-    expect(watch.pullProgressPercent).toBe(40);
+    expect(watch.pullProgress?.stage).toBe('scrape');
+    expect(watch.pullProgress?.percent).toBe(28);
+    expect(watch.pullProgress?.current).toBe(3);
+    expect(watch.pullProgress?.total).toBe(12);
+    expect(watch.pullProgress?.mode).toBe('offscreen');
+    expect(watch.pullProgress?.updatedAt).toBeTruthy();
   });
 
   it('flags updateAvailable even when client sends unchanged=true after a lower baseline', async () => {

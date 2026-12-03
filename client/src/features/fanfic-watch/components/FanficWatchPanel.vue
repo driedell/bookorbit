@@ -40,8 +40,9 @@ const progressLabel = computed(() => {
   if (props.pulling && !props.pullPending) return t('fanficWatch.pullProgress.requesting')
   const stage = props.pullProgressStage
   switch (stage) {
+    case 'opening':
     case 'tab':
-      return t('fanficWatch.pullProgress.tab')
+      return t('fanficWatch.pullProgress.opening')
     case 'scrape':
     case 'scraping':
       return t('fanficWatch.pullProgress.scrape')
@@ -53,13 +54,15 @@ const progressLabel = computed(() => {
     case 'metadata':
     case 'finishing':
       return t('fanficWatch.pullProgress.metadata')
+    case 'error':
     case 'fail':
-      return t('fanficWatch.pullProgress.fail')
+      return t('fanficWatch.pullProgress.error')
     case 'done':
       return t('fanficWatch.pullProgress.done')
+    case 'queued':
     case 'waiting':
     default:
-      return t('fanficWatch.pullProgress.waiting')
+      return t('fanficWatch.pullProgress.queued')
   }
 })
 
