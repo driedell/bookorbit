@@ -14,6 +14,7 @@ import { CustomMetadataService } from '../custom-metadata/custom-metadata.servic
 import { LibraryService } from '../library/library.service';
 import { NotificationService } from '../notification/notification.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
+import { EpubService } from '../reader/epub/epub.service';
 import { GeneratedBookFileService, GeneratedFileError } from '../upload/generated-book-file.service';
 import { parseSpineIndexFromCfi, rescaleProgressPercentage } from './fanfic-cfi.utils';
 import { detectFanficSite, isFanficLinkField } from './fanfic-site.utils';
@@ -32,6 +33,7 @@ export class FanficWatchService {
     private readonly notifications: NotificationService,
     private readonly generatedFiles: GeneratedBookFileService,
     private readonly appSettings: AppSettingsService,
+    private readonly epubService: EpubService,
   ) {}
 
   async getForBook(bookId: number, user: RequestUser): Promise<FanficWatch | null> {
@@ -317,6 +319,8 @@ export class FanficWatchService {
           user,
         });
         replacedFileId = result.fileId;
+        // Same path + fileId after replace; drop parsed spine/ToC so Read does not serve the old book.
+        this.epubService.invalidateCache(target.absolutePath);
       } catch (error) {
         if (error instanceof GeneratedFileError) {
           throw new BadRequestException(error.message);
