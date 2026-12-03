@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, toRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDate as formatLocaleDate, formatNumber } from '@/i18n/formatters'
 import { formatBytes as formatFileSize } from '@/lib/formatting'
@@ -107,6 +107,7 @@ import BookReadingActivityCard from '@/features/book/components/detail/details/B
 import ReadAloudSyncMeter from '@/features/book/components/detail/details/ReadAloudSyncMeter.vue'
 import StoryGuideCard from '@/features/story-guide/components/StoryGuideCard.vue'
 import FanficWatchPanel from '@/features/fanfic-watch/components/FanficWatchPanel.vue'
+import { useFanficWatch } from '@/features/fanfic-watch/composables/useFanficWatch'
 import BookMissingFormatRequest from '@/features/book-requests/components/BookMissingFormatRequest.vue'
 import { useBookReadingLog } from '@/features/book/composables/useBookReadingLog'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
@@ -219,13 +220,68 @@ const genreMeasureContainer = ref<HTMLElement | null>(null)
 const genreHiddenCount = ref(0)
 const visibleGenreCount = ref(0)
 const safeDescription = useSafeHtml(() => props.book.description)
+
+function isFanficLinkField(field: CustomMetadataBookValue): boolean {
+  if (field.type !== 'url') return false
+  const key = field.key.trim().toLowerCase()
+  const label = field.label.trim().toLowerCase()
+  return key === 'link' || label === 'link'
+}
+
 const filledCustomMetadata = computed(() =>
   (props.book.customMetadata ?? []).filter((field) => {
     if (field.value === null || field.value === '') return false
-    if (Array.isArray(field.value)) return field.value.length > 0
-    return true
+    if (Array.isArray(field.value) && field.value.length === 0) return false
+    // Link is shown with the Watch control in the hero actions.
+    return !isFanficLinkField(field)
   }),
 )
+
+const bookRef = toRef(props, 'book')
+const {
+  linkUrl: fanficLinkUrl,
+  canWatch: fanficCanWatch,
+  enabled: fanficWatchEnabled,
+  updateAvailable: fanficUpdateAvailable,
+  pullUnsupported: fanficPullUnsupported,
+  pullPending: fanficPullPending,
+  saving: fanficWatchSaving,
+  pulling: fanficPulling,
+  dismissing: fanficDismissing,
+  setEnabled: setFanficWatchEnabled,
+  requestPull: requestFanficPull,
+  dismissUpdate: dismissFanficUpdate,
+} = useFanficWatch(bookRef)
+
+async function handleFanficWatchToggle(next: boolean) {
+  try {
+    const watch = await setFanficWatchEnabled(next)
+    emit('saved', { ...props.book, fanficWatch: watch })
+    toast.success(next ? t('fanficWatch.enabledToast') : t('fanficWatch.disabledToast'))
+  } catch {
+    toast.error(t('fanficWatch.upsertFailed'))
+  }
+}
+
+async function handleFanficPullUpdate() {
+  try {
+    const watch = await requestFanficPull()
+    emit('saved', { ...props.book, fanficWatch: watch })
+    toast.success(t('fanficWatch.pullRequestedToast'))
+  } catch {
+    toast.error(t('fanficWatch.pullFailed'))
+  }
+}
+
+async function handleFanficDismiss() {
+  try {
+    const watch = await dismissFanficUpdate()
+    emit('saved', { ...props.book, fanficWatch: watch })
+    toast.success(t('fanficWatch.dismissedToast'))
+  } catch {
+    toast.error(t('fanficWatch.dismissFailed'))
+  }
+}
 const displayedGenres = computed(() => props.book.genres.slice(0, visibleGenreCount.value))
 const hiddenGenres = computed(() => props.book.genres.slice(visibleGenreCount.value))
 const genreIds = computed(() => new Map((props.book.genreRefs ?? []).map((ref) => [ref.name, ref.id])))
@@ -1834,8 +1890,11 @@ watch(
         </div>
       </div>
 
-      <!-- Format badges + provider links -->
-      <div v-if="formatEntries.length || providerLinks.length || unlinkedCommunityBadges.length" class="flex flex-wrap items-center gap-2">
+      <!-- Format badges + provider links + fanfic Link/Watch -->
+      <div
+        v-if="formatEntries.length || providerLinks.length || unlinkedCommunityBadges.length || fanficCanWatch"
+        class="flex flex-wrap items-center gap-2"
+      >
         <BookFormatChip
           v-for="entry in formatEntries"
           :key="entry.key"
@@ -1958,6 +2017,22 @@ watch(
             </span>
           </span>
         </div>
+        <div v-if="fanficCanWatch" class="hidden sm:block w-px h-3.5 bg-border" />
+        <FanficWatchPanel
+          :book-id="book.id"
+          :link-url="fanficLinkUrl"
+          :can-watch="fanficCanWatch"
+          :enabled="fanficWatchEnabled"
+          :update-available="fanficUpdateAvailable"
+          :pull-unsupported="fanficPullUnsupported"
+          :pull-pending="fanficPullPending"
+          :saving="fanficWatchSaving"
+          :pulling="fanficPulling"
+          :dismissing="fanficDismissing"
+          @toggle="handleFanficWatchToggle"
+          @pull="handleFanficPullUpdate"
+          @dismiss="handleFanficDismiss"
+        />
       </div>
 
       <!-- Genres + Tags -->
@@ -2353,8 +2428,6 @@ watch(
           </div>
         </dl>
       </div>
-
-      <FanficWatchPanel :book="book" />
     </div>
 
     <!-- Discovery shelf -->

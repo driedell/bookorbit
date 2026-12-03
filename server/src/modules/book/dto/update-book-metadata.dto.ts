@@ -118,4 +118,9 @@ export class UpdateBookMetadataDto {
   externalProviderLinks?: Partial<Record<string, string | null>>;
   @IsOptional() @ValidateNested() @Type(() => ComicMetadataDto) comicMetadata?: ComicMetadataDto;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => CustomMetadataValueDto) customMetadata?: CustomMetadataValueDto[];
+  /**
+   * When true (Chrome extension Send create/overwrite), enable a fanfic Watch if a Link URL is set.
+   * Manual UI edits omit this so Watch stays off until the user toggles it.
+   */
+  @IsOptional() @IsBoolean() enableFanficWatch?: boolean;
 }

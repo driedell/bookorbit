@@ -52,7 +52,7 @@ import { ReadingProgressService } from './reading-progress.service';
     BookMetadataLockModule,
     BookCoverStoreModule,
     CustomMetadataModule,
-    FanficWatchModule,
+    forwardRef(() => FanficWatchModule),
     MetadataModule,
     EmbeddingModule,
     MetadataFetchModule,

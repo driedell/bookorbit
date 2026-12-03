@@ -55,6 +55,41 @@ export class FanficWatchService {
     };
   }
 
+  /**
+   * Chrome extension Send create/overwrite: enable Watch when a Link URL is present.
+   * No-ops quietly when Link is missing or the library is book_per_file.
+   */
+  async enableFromExtensionSend(bookId: number, user: RequestUser): Promise<FanficWatch | null> {
+    const event = 'fanfic_watch.enable_from_send';
+    const startedAt = Date.now();
+    try {
+      const placement = await this.requireBook(bookId, user);
+      if (placement.organizationMode === 'book_per_file') {
+        this.logger.log(
+          `[${event}] [end] bookId=${bookId} userId=${user.id} skipped=book_per_file durationMs=${Date.now() - startedAt} - extension send watch skipped`,
+        );
+        return null;
+      }
+      const linkUrl = await this.resolveLinkUrl(bookId, placement.libraryId);
+      if (!linkUrl) {
+        this.logger.log(
+          `[${event}] [end] bookId=${bookId} userId=${user.id} skipped=no_link durationMs=${Date.now() - startedAt} - extension send watch skipped`,
+        );
+        return null;
+      }
+      const watch = await this.upsert(bookId, user, { enabled: true, site: detectFanficSite(linkUrl) });
+      this.logger.log(
+        `[${event}] [end] bookId=${bookId} userId=${user.id} watchId=${watch.id} enabled=true durationMs=${Date.now() - startedAt} - extension send watch enabled`,
+      );
+      return watch;
+    } catch (error) {
+      this.logger.warn(
+        `[${event}] [fail] bookId=${bookId} userId=${user.id} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - extension send watch failed`,
+      );
+      return null;
+    }
+  }
+
   async upsert(bookId: number, user: RequestUser, dto: UpsertFanficWatchDto): Promise<FanficWatch> {
     const event = 'fanfic_watch.upsert';
     const startedAt = Date.now();

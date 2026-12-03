@@ -20695,6 +20695,8 @@
   "fanficWatch": {
     "title": "Fanfic updates",
     "description": "Watch the Link URL for new chapters. BookOrbit only detects updates; pull when you want a new EPUB.",
+    "shortDescription": "Detect only; pull when you want a new EPUB.",
+    "linkLabel": "Link",
     "watch": "Watch",
     "newChapters": "New chapters are available on the source site.",
     "pullUpdate": "Pull update",
@@ -20708,6 +20710,7 @@
     "bookPerFileWarning": "Pull update needs a book-per-folder library so reading progress can be preserved.",
     "upsertFailed": "Could not update the watch.",
     "pullFailed": "Could not request a pull update.",
-    "dismissFailed": "Could not dismiss the update."
+    "dismissFailed": "Could not dismiss the update.",
+    "loadFailed": "Could not load watch status."
   }
 }
