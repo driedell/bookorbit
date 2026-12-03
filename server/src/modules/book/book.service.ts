@@ -99,7 +99,7 @@ import type {
 } from '@bookorbit/types';
 import type { BookIsbnCandidates, ContentFilterRules, LinkedBookSummary } from '@bookorbit/types';
 import { assembleBookCards, assembleCollapsedBookCards } from './utils/assemble-book-cards';
-import type { RequestUser } from '../../common/types/request-user';
+import { apiKeyCredentialOf, type RequestUser } from '../../common/types/request-user';
 import { UpdateBookFileDto } from './dto/update-book-file.dto';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { BookEmbedderService } from '../embedding/book-embedder.service';
@@ -2171,14 +2171,18 @@ export class BookService {
         postSaveMode: options.postSaveMode ?? 'schedule',
         chaptersSource: options.chaptersSource,
       });
-      if (dto.enableFanficWatch === true && this.fanficWatchService) {
+      // Extension Send sets enableFanficWatch. Also enable on API-key Link writes when no watch
+      // exists yet, so older unpacked extension builds still get Watch-on-by-default.
+      const shouldEnableFanficWatch =
+        dto.enableFanficWatch === true || (Boolean(apiKeyCredentialOf(user)) && dto.customMetadata !== undefined && detail.fanficWatch == null);
+      if (shouldEnableFanficWatch && this.fanficWatchService) {
         await this.fanficWatchService.enableFromExtensionSend(id, user);
       }
       this.logger.log(
-        `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} enableFanficWatch=${dto.enableFanficWatch === true} - metadata update completed`,
+        `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} enableFanficWatch=${shouldEnableFanficWatch} - metadata update completed`,
       );
       return {
-        book: dto.enableFanficWatch === true ? await this.getDetail(id, user) : detail,
+        book: shouldEnableFanficWatch ? await this.getDetail(id, user) : detail,
         write,
         libraryAutoWriteEnabled,
       };
