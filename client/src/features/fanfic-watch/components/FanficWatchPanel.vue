@@ -16,6 +16,8 @@ const props = defineProps<{
   pullProgressStage?: string | null
   pullProgressDetail?: string | null
   pullProgressPercent?: number | null
+  pullProgressCurrent?: number | null
+  pullProgressTotal?: number | null
   saving: boolean
   pulling: boolean
   dismissing: boolean
@@ -32,12 +34,32 @@ const { t } = useI18n()
 const watchId = computed(() => `fanfic-watch-${props.bookId}${props.idSuffix ? `-${props.idSuffix}` : ''}`)
 const busy = computed(() => props.pullBusy ?? (props.pulling || props.pullPending))
 const showProgress = computed(() => props.pulling || props.pullPending)
+const showUpdateBanner = computed(() => props.enabled && (props.updateAvailable || props.pullPending || props.pulling))
+
+const hasChapterCounts = computed(
+  () => typeof props.pullProgressCurrent === 'number' && typeof props.pullProgressTotal === 'number' && props.pullProgressTotal > 0,
+)
+
 const hasPercent = computed(() => typeof props.pullProgressPercent === 'number')
-const barWidth = computed(() => (hasPercent.value ? `${props.pullProgressPercent}%` : undefined))
+const barWidth = computed(() => {
+  if (hasPercent.value) return `${props.pullProgressPercent}%`
+  if (hasChapterCounts.value) {
+    const pct = Math.min(100, Math.max(0, Math.round(((props.pullProgressCurrent as number) / (props.pullProgressTotal as number)) * 100)))
+    return `${pct}%`
+  }
+  return undefined
+})
+const determinate = computed(() => barWidth.value != null)
 
 const progressLabel = computed(() => {
   if (props.pullProgressDetail) return props.pullProgressDetail
   if (props.pulling && !props.pullPending) return t('fanficWatch.pullProgress.requesting')
+  if (hasChapterCounts.value) {
+    return t('fanficWatch.pullProgress.scrapeChapter', {
+      current: props.pullProgressCurrent,
+      total: props.pullProgressTotal,
+    })
+  }
   const stage = props.pullProgressStage
   switch (stage) {
     case 'opening':
@@ -66,6 +88,17 @@ const progressLabel = computed(() => {
   }
 })
 
+const progressMeta = computed(() => {
+  const parts: string[] = []
+  if (hasChapterCounts.value && !props.pullProgressDetail?.includes(`${props.pullProgressCurrent}/${props.pullProgressTotal}`)) {
+    parts.push(`${props.pullProgressCurrent}/${props.pullProgressTotal}`)
+  }
+  if (hasPercent.value) {
+    parts.push(`${props.pullProgressPercent}%`)
+  }
+  return parts
+})
+
 function handleToggleWatch(next: boolean) {
   emit('toggle', next)
 }
@@ -80,7 +113,12 @@ function handleDismiss() {
 </script>
 
 <template>
-  <div v-if="canWatch" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="fanfic-watch-panel">
+  <div
+    v-if="canWatch"
+    class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"
+    :class="showUpdateBanner ? 'w-full basis-full' : ''"
+    data-testid="fanfic-watch-panel"
+  >
     <a
       v-if="linkUrl"
       :href="linkUrl"
@@ -103,14 +141,14 @@ function handleDismiss() {
     </p>
 
     <div
-      v-if="enabled && (updateAvailable || pullPending)"
-      class="basis-full flex w-full flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+      v-if="showUpdateBanner"
+      class="basis-full flex w-full min-w-0 flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
       data-testid="fanfic-watch-update-banner"
     >
       <div class="flex w-full flex-wrap items-center gap-2">
         <Bell class="size-4 text-primary shrink-0" aria-hidden="true" />
         <span class="text-sm text-foreground flex-1 min-w-[12rem]">
-          {{ pullPending ? t('fanficWatch.pullInProgress') : t('fanficWatch.newChapters') }}
+          {{ pullPending || pulling ? t('fanficWatch.pullInProgress') : t('fanficWatch.newChapters') }}
         </span>
         <button
           type="button"
@@ -136,17 +174,25 @@ function handleDismiss() {
         </button>
       </div>
 
-      <div v-if="showProgress" class="w-full space-y-1.5" data-testid="fanfic-pull-progress" role="status" aria-live="polite">
-        <div class="h-1.5 w-full overflow-hidden rounded-full bg-primary/15">
+      <div v-if="showProgress" class="w-full min-w-0 space-y-1.5" data-testid="fanfic-pull-progress" role="status" aria-live="polite">
+        <div
+          class="h-1.5 w-full overflow-hidden rounded-full bg-primary/15"
+          :aria-valuemin="0"
+          :aria-valuemax="100"
+          :aria-valuenow="determinate && hasPercent ? (pullProgressPercent ?? undefined) : undefined"
+          role="progressbar"
+          :aria-label="progressLabel"
+        >
           <div
             class="h-full rounded-full bg-primary"
-            :class="hasPercent ? 'transition-[width] duration-300 ease-out' : 'fanfic-pull-progress-bar w-1/3'"
-            :style="hasPercent ? { width: barWidth } : undefined"
+            :class="determinate ? 'transition-[width] duration-300 ease-out' : 'fanfic-pull-progress-bar w-1/3'"
+            :style="determinate ? { width: barWidth } : undefined"
+            data-testid="fanfic-pull-progress-bar"
           />
         </div>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs text-muted-foreground" data-testid="fanfic-pull-progress-label">
           <span>{{ progressLabel }}</span>
-          <span v-if="hasPercent" class="tabular-nums"> · {{ pullProgressPercent }}%</span>
+          <span v-for="(part, index) in progressMeta" :key="`${part}-${index}`" class="tabular-nums"> · {{ part }}</span>
         </p>
       </div>
     </div>

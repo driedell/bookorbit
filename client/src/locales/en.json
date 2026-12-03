@@ -20719,6 +20719,7 @@
       "queued": "Waiting for the extension…",
       "opening": "Opening the work page…",
       "scrape": "Fetching chapters…",
+      "scrapeChapter": "Fetching chapter {current}/{total}…",
       "epub": "Building EPUB…",
       "upload": "Uploading replace…",
       "metadata": "Refreshing metadata…",
