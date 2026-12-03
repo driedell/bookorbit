@@ -252,6 +252,8 @@ const {
   pullProgressStage: fanficPullProgressStage,
   pullProgressDetail: fanficPullProgressDetail,
   pullProgressPercent: fanficPullProgressPercent,
+  pullProgressCurrent: fanficPullProgressCurrent,
+  pullProgressTotal: fanficPullProgressTotal,
   saving: fanficWatchSaving,
   pulling: fanficPulling,
   dismissing: fanficDismissing,
@@ -2134,6 +2136,8 @@ watch(
           :pull-progress-stage="fanficPullProgressStage"
           :pull-progress-detail="fanficPullProgressDetail"
           :pull-progress-percent="fanficPullProgressPercent"
+          :pull-progress-current="fanficPullProgressCurrent"
+          :pull-progress-total="fanficPullProgressTotal"
           :saving="fanficWatchSaving"
           :pulling="fanficPulling"
           :dismissing="fanficDismissing"
