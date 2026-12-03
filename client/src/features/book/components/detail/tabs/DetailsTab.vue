@@ -106,6 +106,7 @@ import HeroReadingProgress from '@/features/book/components/detail/details/HeroR
 import BookReadingActivityCard from '@/features/book/components/detail/details/BookReadingActivityCard.vue'
 import ReadAloudSyncMeter from '@/features/book/components/detail/details/ReadAloudSyncMeter.vue'
 import StoryGuideCard from '@/features/story-guide/components/StoryGuideCard.vue'
+import FanficWatchPanel from '@/features/fanfic-watch/components/FanficWatchPanel.vue'
 import BookMissingFormatRequest from '@/features/book-requests/components/BookMissingFormatRequest.vue'
 import { useBookReadingLog } from '@/features/book/composables/useBookReadingLog'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
@@ -2352,6 +2353,8 @@ watch(
           </div>
         </dl>
       </div>
+
+      <FanficWatchPanel :book="book" />
     </div>
 
     <!-- Discovery shelf -->

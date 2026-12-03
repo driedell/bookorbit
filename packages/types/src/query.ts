@@ -29,9 +29,13 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `lockStatus` - derived from `book_metadata.locked_fields` (non-empty array = locked)
  * - `seriesStatus` - `isUpNext` is computed per-user: "up next in series" (next unstarted book whose earlier series entries are all finished);
  *   `hasGaps` matches books in a series the Series page lists under Gaps, judged over the books the query can see
+<<<<<<< HEAD
  * - `cawpileScore`, `cawpileKind`, `cawpileC` ... `cawpileE` (`CAWPILE_RULE_FIELDS`) - the requesting reader's book-level
  *   CAWPILE rating in `user_book_ratings` (per-user): the score as `cawpile_score_tenths`, the kind as `cawpile_variant`, and
  *   one slot's score each, matching both kinds; a book without a rating is empty and matches no comparison
+=======
+ * - `fanficNewChapters` - watched books with `fanfic_watches.update_available` for the current user
+>>>>>>> 6e0dc16a (feat(books): add fanfic watches, inbox, and in-place pull replace)
  *
  * User-defined custom metadata fields are filterable too, as `CustomRuleField`.
  */
@@ -55,6 +59,7 @@ export type StaticRuleField =
   | "library"
   | "format"
   | "storyGuide"
+  | "fanficNewChapters"
   | "fileSize"
   | "addedAt"
   | "startedAt"
@@ -143,6 +148,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   library: ["includesAny", "excludesAll"],
   format: ["includesAny", "excludesAll"],
   storyGuide: ["isMissing", "isPresent"],
+  fanficNewChapters: ["isMissing", "isPresent"],
   fileSize: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   publishedDate: ["before", "after", "between", "withinLast", "moreThanAgo", "isEmpty", "isNotEmpty"],
   publishedYear: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],

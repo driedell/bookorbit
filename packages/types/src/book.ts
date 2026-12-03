@@ -272,6 +272,8 @@ export type BookCard = {
   linked?: import("./book-link").BookCardLinkInfo;
   /** `true` when a file of the book has a built story guide. Absent, never `false`, otherwise. Sent only by servers with `story-guide-counts`. */
   hasStoryGuide?: true;
+  /** True when this viewer has a fanfic watch with new chapters available. Absent on older servers. */
+  fanficUpdateAvailable?: boolean;
 };
 
 export type BookDetailFile = {
@@ -420,6 +422,8 @@ export type BookDetail = {
   editionName?: string | null;
   /** The work's first publication year, which this edition's `publishedYear` may be later than. Sent like `editionName`. */
   originalPublishedYear?: number | null;
+  /** Fanfic watch state for this viewer when the book has a Link URL. Absent on older servers. */
+  fanficWatch?: import("./fanfic-watch").FanficWatch | null;
 };
 
 export type BookCoverSlot = {
