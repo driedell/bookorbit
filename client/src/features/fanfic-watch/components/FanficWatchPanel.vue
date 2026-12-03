@@ -55,10 +55,9 @@ function handleDismiss() {
       <span class="truncate">{{ t('fanficWatch.linkLabel') }}</span>
     </a>
     <div class="flex items-center gap-1.5 shrink-0">
-      <label :for="watchId" class="text-xs text-foreground">{{ t('fanficWatch.watch') }}</label>
       <ToggleSwitch :id="watchId" :model-value="enabled" :disabled="saving || pullUnsupported" @update:model-value="handleToggleWatch" />
+      <label :for="watchId" class="text-xs text-foreground">{{ t('fanficWatch.watch') }}</label>
     </div>
-    <span class="text-[10px] text-muted-foreground">{{ t('fanficWatch.shortDescription') }}</span>
 
     <p v-if="pullUnsupported" class="basis-full text-xs text-amber-600 dark:text-amber-400">
       {{ t('fanficWatch.bookPerFileWarning') }}

@@ -19552,7 +19552,7 @@
     "description": "Watch the Link URL for new chapters. BookOrbit only detects updates; pull when you want a new EPUB.",
     "shortDescription": "Detect only; pull when you want a new EPUB.",
     "linkLabel": "Link",
-    "watch": "Watch",
+    "watch": "Watch for Updates",
     "newChapters": "New chapters are available on the source site.",
     "pullUpdate": "Pull update",
     "pullPending": "Waiting for extension",
