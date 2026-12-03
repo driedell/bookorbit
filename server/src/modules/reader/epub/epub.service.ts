@@ -53,6 +53,7 @@ const OPTIONAL_META_INF_FILES = [
 interface CacheEntry {
   info: EpubBookInfo;
   mtime: number;
+  size: number;
   validPaths: Set<string>;
   lastAccessed: number;
   /** Narration playlists built from this copy of the file, by `bookId:fileId`. */
@@ -350,6 +351,11 @@ export class EpubService {
     return (await this.getCachedEntry(epubPath)).info;
   }
 
+  /** Drop a parsed EPUB after an in-place file replace so the next Read sees new spine/ToC. */
+  invalidateCache(epubPath: string): void {
+    this.cache.delete(epubPath);
+  }
+
   /** The contents title for a chapter file of a book file the caller already resolved, or null when it cannot be read. */
   async chapterTitleForFile(absolutePath: string, chapterHref: string): Promise<string | null> {
     try {
@@ -514,9 +520,9 @@ export class EpubService {
   }
 
   private async getCachedEntry(epubPath: string): Promise<CacheEntry> {
-    const { mtimeMs } = await stat(epubPath);
+    const { mtimeMs, size } = await stat(epubPath);
     const cached = this.cache.get(epubPath);
-    if (cached && cached.mtime === mtimeMs) {
+    if (cached && cached.mtime === mtimeMs && cached.size === size) {
       cached.lastAccessed = Date.now();
       return cached;
     }
@@ -528,7 +534,7 @@ export class EpubService {
     for (const item of info.manifest) validPaths.add(normalizeZipPath(item.href));
     for (const path of info.optionalFiles ?? []) validPaths.add(normalizeZipPath(path));
 
-    const entry: CacheEntry = { info, mtime: mtimeMs, validPaths, lastAccessed: Date.now() };
+    const entry: CacheEntry = { info, mtime: mtimeMs, size, validPaths, lastAccessed: Date.now() };
     this.evict();
     this.cache.set(epubPath, entry);
     return entry;

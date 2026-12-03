@@ -230,7 +230,7 @@ describe('EpubService', () => {
     bookReadService.findLibraryIdByBookId.mockResolvedValue(3);
     bookReadService.findPrimaryFilesByBookIds.mockResolvedValue([{ format: 'epub', absolutePath: '/books/book.epub', sizeBytes: null }]);
     libraryService.verifyAccess.mockResolvedValue(undefined);
-    mockStat.mockResolvedValue({ mtimeMs: 100 } as Awaited<ReturnType<typeof stat>>);
+    mockStat.mockResolvedValue({ mtimeMs: 100, size: 1000 } as Awaited<ReturnType<typeof stat>>);
     mockOpenRange.mockImplementation(async (_path, entry, start, end) => Readable.from([(await entry.buffer()).subarray(start, end + 1)]));
   });
 
@@ -577,8 +577,8 @@ describe('EpubService', () => {
     const titleOne = OPF_XML.replace('Reader Test', 'Title One');
     const titleTwo = OPF_XML.replace('Reader Test', 'Title Two');
     mockStat
-      .mockResolvedValueOnce({ mtimeMs: 200 } as Awaited<ReturnType<typeof stat>>)
-      .mockResolvedValueOnce({ mtimeMs: 200 } as Awaited<ReturnType<typeof stat>>);
+      .mockResolvedValueOnce({ mtimeMs: 200, size: 1000 } as Awaited<ReturnType<typeof stat>>)
+      .mockResolvedValueOnce({ mtimeMs: 200, size: 1000 } as Awaited<ReturnType<typeof stat>>);
     mockOpenFile.mockResolvedValueOnce(
       makeArchive([
         { path: 'META-INF/container.xml', content: CONTAINER_XML },
@@ -594,7 +594,7 @@ describe('EpubService', () => {
     expect(second.metadata['title']).toBe('Title One');
     expect(mockOpenFile).toHaveBeenCalledTimes(1);
 
-    mockStat.mockResolvedValueOnce({ mtimeMs: 300 } as Awaited<ReturnType<typeof stat>>);
+    mockStat.mockResolvedValueOnce({ mtimeMs: 300, size: 1000 } as Awaited<ReturnType<typeof stat>>);
     mockOpenFile.mockResolvedValueOnce(
       makeArchive([
         { path: 'META-INF/container.xml', content: CONTAINER_XML },
@@ -650,6 +650,7 @@ describe('EpubService', () => {
       cache.set(`book-${i}`, {
         info: {} as any,
         mtime: i,
+        size: i,
         validPaths: new Set<string>(),
         lastAccessed: i,
       });
