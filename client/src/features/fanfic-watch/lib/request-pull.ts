@@ -1,5 +1,6 @@
 import type { FanficWatch } from '@bookorbit/types'
 import { apiJson } from '@/lib/api-json'
+import { nudgeFanficUpdateBadgeRefresh } from '../composables/useFanficUpdateBadgeRefresh'
 import { wakeExtensionPullUpdate } from './extension-bridge'
 
 /**
@@ -13,5 +14,7 @@ export async function requestFanficPull(bookId: number): Promise<FanficWatch> {
     linkUrl: result.watch.sourceUrl,
     libraryId: result.watch.libraryId,
   })
+  // Library badges clear when replace finishes; nudge starts the faster poll cadence.
+  nudgeFanficUpdateBadgeRefresh()
   return result.watch
 }

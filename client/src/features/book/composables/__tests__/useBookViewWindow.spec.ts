@@ -19,7 +19,13 @@ vi.mock('../useBookEvents', () => ({
       bookEventsMock.progressChangedCallback = callback
       return () => undefined
     },
+    onBooksChanged: () => () => undefined,
   }),
+}))
+
+vi.mock('@/features/fanfic-watch/composables/useFanficUpdateBadgeRefresh', () => ({
+  useFanficUpdateBadgeRefresh: () => undefined,
+  nudgeFanficUpdateBadgeRefresh: () => undefined,
 }))
 
 const elementSizeMock = vi.hoisted(() => ({ height: null as unknown as Ref<number> }))

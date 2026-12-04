@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import type { BookDetail, FanficWatch, FanficWatchPullProgress, FanficWatchUpsertRequest } from '@bookorbit/types'
 import { apiJson } from '@/lib/api-json'
+import { nudgeFanficUpdateBadgeRefresh } from './useFanficUpdateBadgeRefresh'
 import { ensureExtensionHelloListener, wakeExtensionPullUpdate } from '../lib/extension-bridge'
 
 /** Poll often enough that chapter ticks (extension ~400ms throttle) stay visible. */
@@ -182,6 +183,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
       pullElapsedMs.value = 0
       if (wasPending && watchState.value) {
         opts?.onPullCompleted?.(watchState.value)
+        nudgeFanficUpdateBadgeRefresh()
       }
     },
     { immediate: true },
@@ -244,6 +246,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
         linkUrl: result.watch.sourceUrl ?? linkUrl.value,
         libraryId: result.watch.libraryId,
       })
+      nudgeFanficUpdateBadgeRefresh()
       return result.watch
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to request pull'
@@ -266,6 +269,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
         'fanficWatch.dismissFailed',
       )
       watchState.value = result
+      nudgeFanficUpdateBadgeRefresh()
       return result
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to dismiss update'

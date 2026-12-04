@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { NotificationType, type BookCard, type FanficSite, type FanficWatch } from '@bookorbit/types';
 import { createWriteStream } from 'node:fs';
@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { CustomMetadataService } from '../custom-metadata/custom-metadata.service';
@@ -35,6 +36,7 @@ export class FanficWatchService {
     private readonly generatedFiles: GeneratedBookFileService,
     private readonly appSettings: AppSettingsService,
     private readonly moduleRef: ModuleRef,
+    @Optional() private readonly bookChanges?: BookChangesService,
   ) {}
 
   async getForBook(bookId: number, user: RequestUser): Promise<FanficWatch | null> {
@@ -249,6 +251,11 @@ export class FanficWatchService {
         });
       }
 
+      // User-scoped New Chapters flag flipped on: library badges re-read without a reload.
+      if (shouldNotify) {
+        this.bookChanges?.notify({ userId: user.id });
+      }
+
       this.logger.log(
         `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=true notified=${shouldNotify} clientUnchanged=${dto.unchanged === true} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
       );
@@ -329,6 +336,9 @@ export class FanficWatchService {
       dismissedRemoteChapterCount: existing.remoteChapterCount ?? existing.dismissedRemoteChapterCount,
       ...this.clearedPullProgress(),
     });
+    if (existing.updateAvailable) {
+      this.bookChanges?.notify({ userId: user.id });
+    }
     return this.toWatch(row, placement);
   }
 
@@ -452,6 +462,8 @@ export class FanficWatchService {
 
       const requesterResume = percentageUpdates.find((row) => row.userId === user.id);
       const watch = this.toWatch(row, placement);
+      // Replace clears update-available; library badges should drop without a browser reload.
+      this.bookChanges?.notify({ userId: user.id });
       this.logger.log(
         `[${event}] [end] bookId=${bookId} fileId=${replacedFileId} chapterIndex=${spineIndex ?? 'null'} durationMs=${Date.now() - startedAt} - fanfic epub replace completed`,
       );
