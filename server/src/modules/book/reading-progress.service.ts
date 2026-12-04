@@ -100,8 +100,6 @@ export class ReadingProgressService {
 
   async forFile(fileId: number, user: RequestUser): Promise<ReadingProgressListResponse> {
     const row = await this.books.getProgress(user.id, fileId, user);
-    // Reader `progress.load()` hits this on open; clear Ready before any relocate/save.
-    await this.books.clearFanficNewContentUnreadForOpenedFile(user.id, fileId, user);
     return { items: [toReadingProgressEntry(fileId, row)] };
   }
 
