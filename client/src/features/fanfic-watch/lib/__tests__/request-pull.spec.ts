@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const apiJson = vi.fn()
-const wakeExtensionPullUpdate = vi.fn()
+const apiJson = vi.fn<(...args: unknown[]) => Promise<unknown>>()
+const wakeExtensionPullUpdate = vi.fn<(opts: { bookId: number; linkUrl?: string | null; libraryId?: number | null }) => void>()
 
 vi.mock('@/lib/api-json', () => ({ apiJson }))
 vi.mock('../extension-bridge', () => ({ wakeExtensionPullUpdate }))
