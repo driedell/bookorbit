@@ -5,7 +5,7 @@ import { useBookEvents } from '@/features/book/composables/useBookEvents'
 
 /** Quiet background sync while a library listing stays open. */
 export const FANFIC_BADGE_POLL_MS = 15_000
-/** Faster while any loaded card still shows New (waiting for Pull replace / dismiss). */
+/** Faster while any loaded card still shows a fanfic badge (waiting for Pull / Read). */
 export const FANFIC_BADGE_FAST_POLL_MS = 2_500
 
 type BadgeRefreshOptions = {
@@ -13,11 +13,16 @@ type BadgeRefreshOptions = {
   updateBooks: (cards: BookCard[]) => void
 }
 
+type BadgeFlagSets = {
+  updateAvailable: ReadonlySet<number>
+  newContentUnread: ReadonlySet<number>
+}
+
 /**
- * Keeps `fanficUpdateAvailable` on loaded library cards in sync without a full page reload.
- * Soft-patches card flags from `GET /fanfic-watches?updateAvailable=true` on an interval, when the
- * tab becomes visible, after `books:changed`, and when `nudgeFanficUpdateBadgeRefresh()` runs
- * (e.g. right after a library Pull request).
+ * Keeps fanfic library badges on loaded cards in sync without a full page reload.
+ * Soft-patches `fanficUpdateAvailable` / `fanficNewContentUnread` from the watches list API
+ * on an interval, when the tab becomes visible, after `books:changed`, and when
+ * `nudgeFanficUpdateBadgeRefresh()` runs (e.g. right after a library Pull request).
  */
 const followers = new Set<() => void>()
 
@@ -25,15 +30,26 @@ export function nudgeFanficUpdateBadgeRefresh(): void {
   for (const refresh of followers) refresh()
 }
 
-export function applyFanficUpdateFlags(books: readonly BookCard[], flaggedIds: ReadonlySet<number>): BookCard[] {
+export function applyFanficBadgeFlags(books: readonly BookCard[], flags: BadgeFlagSets): BookCard[] {
   const patches: BookCard[] = []
   for (const book of books) {
-    const next = flaggedIds.has(book.id)
-    const current = book.fanficUpdateAvailable === true
-    if (current === next) continue
-    patches.push(next ? { ...book, fanficUpdateAvailable: true } : { ...book, fanficUpdateAvailable: false })
+    const nextUpdate = flags.updateAvailable.has(book.id)
+    const nextDownloaded = flags.newContentUnread.has(book.id)
+    const currentUpdate = book.fanficUpdateAvailable === true
+    const currentDownloaded = book.fanficNewContentUnread === true
+    if (currentUpdate === nextUpdate && currentDownloaded === nextDownloaded) continue
+    patches.push({
+      ...book,
+      fanficUpdateAvailable: nextUpdate,
+      fanficNewContentUnread: nextDownloaded,
+    })
   }
   return patches
+}
+
+/** @deprecated Prefer applyFanficBadgeFlags; kept for older unit call sites. */
+export function applyFanficUpdateFlags(books: readonly BookCard[], flaggedIds: ReadonlySet<number>): BookCard[] {
+  return applyFanficBadgeFlags(books, { updateAvailable: flaggedIds, newContentUnread: new Set() })
 }
 
 export function useFanficUpdateBadgeRefresh(options: BadgeRefreshOptions): void {
@@ -48,14 +64,14 @@ export function useFanficUpdateBadgeRefresh(options: BadgeRefreshOptions): void 
     timer = null
   }
 
-  function hasVisibleUpdates(): boolean {
-    return options.books.value.some((book) => book.fanficUpdateAvailable === true)
+  function hasVisibleBadges(): boolean {
+    return options.books.value.some((book) => book.fanficUpdateAvailable === true || book.fanficNewContentUnread === true)
   }
 
   function schedule(delay = FANFIC_BADGE_POLL_MS) {
     if (disposed) return
     clearTimer()
-    const wait = hasVisibleUpdates() ? Math.min(delay, FANFIC_BADGE_FAST_POLL_MS) : delay
+    const wait = hasVisibleBadges() ? Math.min(delay, FANFIC_BADGE_FAST_POLL_MS) : delay
     timer = setTimeout(() => {
       timer = null
       void refresh()
@@ -75,11 +91,18 @@ export function useFanficUpdateBadgeRefresh(options: BadgeRefreshOptions): void 
     reading = true
     const started = generation
     try {
-      const res = await api('/api/v1/fanfic-watches?updateAvailable=true')
-      if (res.ok && !disposed && started === generation) {
-        const data = (await res.json()) as FanficWatchListResponse
-        const flagged = new Set(data.items.filter((item) => item.updateAvailable).map((item) => item.bookId))
-        const patches = applyFanficUpdateFlags(options.books.value, flagged)
+      const [updateRes, downloadedRes] = await Promise.all([
+        api('/api/v1/fanfic-watches?updateAvailable=true'),
+        api('/api/v1/fanfic-watches?newContentUnread=true'),
+      ])
+      if (!disposed && started === generation && updateRes.ok && downloadedRes.ok) {
+        const updateData = (await updateRes.json()) as FanficWatchListResponse
+        const downloadedData = (await downloadedRes.json()) as FanficWatchListResponse
+        const flags: BadgeFlagSets = {
+          updateAvailable: new Set(updateData.items.filter((item) => item.updateAvailable).map((item) => item.bookId)),
+          newContentUnread: new Set(downloadedData.items.filter((item) => item.newContentUnread).map((item) => item.bookId)),
+        }
+        const patches = applyFanficBadgeFlags(options.books.value, flags)
         if (patches.length > 0) options.updateBooks(patches)
       }
     } catch {

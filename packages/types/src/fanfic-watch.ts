@@ -43,6 +43,9 @@ export type FanficWatch = {
   remoteWordCount: number | null;
   updateAvailable: boolean;
   updateAvailableAt: string | null;
+  /** True after a successful Pull replace until the user opens the book in the web reader. */
+  newContentUnread: boolean;
+  contentDownloadedAt: string | null;
   lastCheckedAt: string | null;
   pullRequestedAt: string | null;
   lastPulledAt: string | null;

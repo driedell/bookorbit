@@ -35,6 +35,8 @@ function watch(partial: Partial<FanficWatch> & Pick<FanficWatch, 'pullRequestedA
     remoteWordCount: null,
     updateAvailable: true,
     updateAvailableAt: null,
+    newContentUnread: false,
+    contentDownloadedAt: null,
     lastCheckedAt: null,
     lastPulledAt: null,
     createdAt: '2026-03-03T20:00:00.000Z',

@@ -30,6 +30,7 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `seriesStatus` - `isUpNext` is computed per-user: "up next in series" (next unstarted book whose earlier series entries are all finished);
  *   `hasGaps` matches books in a series the Series page lists under Gaps, judged over the books the query can see
  * - `fanficNewChapters` - watched books with `fanfic_watches.update_available` for the current user
+ * - `fanficNewContentDownloaded` - watched books with unread downloaded content (`new_content_unread`)
  *
  * User-defined custom metadata fields are filterable too, as `CustomRuleField`.
  */
@@ -54,6 +55,7 @@ export type StaticRuleField =
   | "format"
   | "storyGuide"
   | "fanficNewChapters"
+  | "fanficNewContentDownloaded"
   | "fileSize"
   | "addedAt"
   | "startedAt"
@@ -134,6 +136,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   format: ["includesAny", "excludesAll"],
   storyGuide: ["isMissing", "isPresent"],
   fanficNewChapters: ["isMissing", "isPresent"],
+  fanficNewContentDownloaded: ["isMissing", "isPresent"],
   fileSize: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   publishedDate: ["before", "after", "between", "withinLast", "moreThanAgo", "isEmpty", "isNotEmpty"],
   publishedYear: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],

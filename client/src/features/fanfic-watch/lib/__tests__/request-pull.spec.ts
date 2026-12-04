@@ -23,6 +23,8 @@ describe('requestFanficPull', () => {
         libraryId: 7,
         sourceUrl: 'https://archiveofourown.org/works/1',
         updateAvailable: true,
+        newContentUnread: false,
+        contentDownloadedAt: null,
       },
     })
 

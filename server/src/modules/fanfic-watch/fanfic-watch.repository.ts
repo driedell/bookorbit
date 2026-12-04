@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -23,7 +23,7 @@ export class FanficWatchRepository {
 
   async listForUser(
     userId: number,
-    filters: { enabled?: boolean; updateAvailable?: boolean; pendingPull?: boolean },
+    filters: { enabled?: boolean; updateAvailable?: boolean; newContentUnread?: boolean; pendingPull?: boolean },
   ): Promise<
     Array<
       FanficWatchRow & {
@@ -36,6 +36,7 @@ export class FanficWatchRepository {
     const predicates = [eq(fanficWatches.userId, userId)];
     if (filters.enabled !== undefined) predicates.push(eq(fanficWatches.enabled, filters.enabled));
     if (filters.updateAvailable !== undefined) predicates.push(eq(fanficWatches.updateAvailable, filters.updateAvailable));
+    if (filters.newContentUnread !== undefined) predicates.push(eq(fanficWatches.newContentUnread, filters.newContentUnread));
     if (filters.pendingPull === true) predicates.push(isNotNull(fanficWatches.pullRequestedAt));
 
     return this.db
@@ -55,6 +56,8 @@ export class FanficWatchRepository {
         remoteWordCount: fanficWatches.remoteWordCount,
         updateAvailable: fanficWatches.updateAvailable,
         updateAvailableAt: fanficWatches.updateAvailableAt,
+        newContentUnread: fanficWatches.newContentUnread,
+        contentDownloadedAt: fanficWatches.contentDownloadedAt,
         dismissedRemoteChapterCount: fanficWatches.dismissedRemoteChapterCount,
         lastCheckedAt: fanficWatches.lastCheckedAt,
         pullRequestedAt: fanficWatches.pullRequestedAt,
@@ -79,20 +82,31 @@ export class FanficWatchRepository {
       .where(and(...predicates)!);
   }
 
-  async findUpdateAvailableBookIds(userId: number, bookIds: number[]): Promise<Set<number>> {
-    if (bookIds.length === 0) return new Set();
+  async findLibraryBadgeFlags(userId: number, bookIds: number[]): Promise<Map<number, { updateAvailable: boolean; newContentUnread: boolean }>> {
+    const flags = new Map<number, { updateAvailable: boolean; newContentUnread: boolean }>();
+    if (bookIds.length === 0) return flags;
     const rows = await this.db
-      .select({ bookId: fanficWatches.bookId })
+      .select({
+        bookId: fanficWatches.bookId,
+        updateAvailable: fanficWatches.updateAvailable,
+        newContentUnread: fanficWatches.newContentUnread,
+      })
       .from(fanficWatches)
       .where(
         and(
           eq(fanficWatches.userId, userId),
           eq(fanficWatches.enabled, true),
-          eq(fanficWatches.updateAvailable, true),
           inArray(fanficWatches.bookId, bookIds),
+          or(eq(fanficWatches.updateAvailable, true), eq(fanficWatches.newContentUnread, true)),
         )!,
       );
-    return new Set(rows.map((row) => row.bookId));
+    for (const row of rows) {
+      flags.set(row.bookId, {
+        updateAvailable: row.updateAvailable === true,
+        newContentUnread: row.newContentUnread === true,
+      });
+    }
+    return flags;
   }
 
   async insert(values: NewFanficWatch): Promise<FanficWatchRow> {

@@ -270,6 +270,8 @@ export type BookCard = {
   linked?: import("./book-link").BookCardLinkInfo;
   /** True when this viewer has a fanfic watch with new chapters available. Absent on older servers. */
   fanficUpdateAvailable?: boolean;
+  /** True when a Pull replaced the EPUB and the viewer has not opened it in the web reader yet. */
+  fanficNewContentUnread?: boolean;
 };
 
 export type BookDetailFile = {

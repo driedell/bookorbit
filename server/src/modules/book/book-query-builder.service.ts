@@ -257,6 +257,8 @@ export class BookQueryBuilder {
         return this.storyGuideRuleToSql(operator);
       case 'fanficNewChapters':
         return this.fanficNewChaptersRuleToSql(operator, userId);
+      case 'fanficNewContentDownloaded':
+        return this.fanficNewContentDownloadedRuleToSql(operator, userId);
       case 'fileSize':
         return this.numericRuleToSql(
           sql<number>`(SELECT ${bookFiles.sizeBytes} FROM ${bookFiles} WHERE ${bookFiles.id} = ${books.primaryFileId})`,
@@ -819,6 +821,31 @@ export class BookQueryBuilder {
         return not(hasUpdate);
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for fanficNewChapters field`);
+    }
+  }
+
+  private fanficNewContentDownloadedRuleToSql(operator: string, userId?: number): SQL {
+    if (userId === undefined) throw new BadRequestException('fanficNewContentDownloaded filter requires an authenticated user');
+    const sq = this.db
+      .select({ one: sql`1` })
+      .from(fanficWatches)
+      .where(
+        and(
+          eq(fanficWatches.bookId, books.id),
+          eq(fanficWatches.userId, userId),
+          eq(fanficWatches.enabled, true),
+          eq(fanficWatches.newContentUnread, true),
+        )!,
+      );
+    const hasDownloaded = sql`exists (${sq})`;
+
+    switch (operator) {
+      case 'isPresent':
+        return hasDownloaded;
+      case 'isMissing':
+        return not(hasDownloaded);
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for fanficNewContentDownloaded field`);
     }
   }
 

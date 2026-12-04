@@ -22,5 +22,10 @@ export class ListFanficWatchesQueryDto {
   @IsOptional()
   @Transform(({ value }) => toOptionalBoolean(value))
   @IsBoolean()
+  newContentUnread?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => toOptionalBoolean(value))
+  @IsBoolean()
   pendingPull?: boolean;
 }

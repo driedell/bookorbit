@@ -150,7 +150,11 @@ const isComic = computed(() => primaryFile.value?.format != null && isComicForma
         />
       </BookTableLockableCell>
     </div>
-    <FanficUpdateBadge v-if="book.fanficUpdateAvailable" soft />
+    <FanficUpdateBadge
+      v-if="book.fanficUpdateAvailable || book.fanficNewContentUnread"
+      soft
+      :kind="book.fanficUpdateAvailable ? 'update' : 'downloaded'"
+    />
   </div>
 
   <BookTableLockableCell

@@ -1289,6 +1289,13 @@
       "when": 1796395611198,
       "tag": "0182_fanfic_watch_auto_pull",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1796416237571,
+      "tag": "0183_fanfic_watch_new_content_unread",
+      "breakpoints": true
     }
   ]
 }

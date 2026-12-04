@@ -459,7 +459,11 @@ function handleRowAuxClick(event: MouseEvent) {
         <span v-else class="text-sm font-medium text-foreground truncate leading-snug" :class="isMissing ? 'opacity-60' : ''">{{
           book.title ?? '-'
         }}</span>
-        <FanficUpdateBadge v-if="book.fanficUpdateAvailable && !isMissing" soft />
+        <FanficUpdateBadge
+          v-if="(book.fanficUpdateAvailable || book.fanficNewContentUnread) && !isMissing"
+          soft
+          :kind="book.fanficUpdateAvailable ? 'update' : 'downloaded'"
+        />
       </div>
       <button v-if="authorLine" class="w-fit max-w-full text-xs text-muted-foreground truncate hover:underline" @click.stop="openAuthorBrowse">
         {{ authorLine }}

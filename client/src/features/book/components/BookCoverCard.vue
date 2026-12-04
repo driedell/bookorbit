@@ -743,8 +743,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </span>
           </div>
 
-          <div v-else-if="book.fanficUpdateAvailable && !selectionMode" class="absolute top-1.5 right-1.5 z-20">
-            <FanficUpdateBadge />
+          <div v-else-if="(book.fanficUpdateAvailable || book.fanficNewContentUnread) && !selectionMode" class="absolute top-1.5 right-1.5 z-20">
+            <FanficUpdateBadge :kind="book.fanficUpdateAvailable ? 'update' : 'downloaded'" />
           </div>
 
           <!-- Refresh spinner overlay -->
