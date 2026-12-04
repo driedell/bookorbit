@@ -13,8 +13,42 @@ export function parseSpineIndexFromCfi(cfi: string | null | undefined): number |
 }
 
 /**
+ * Parse a 0-based spine index from extension EPUB hrefs like
+ * `OEBPS/chapters/chapter-0010.xhtml` (1-based chapter number in the filename).
+ * Fanfic builder spine is chapter-only, so filename N maps to spine index N - 1.
+ */
+export function parseSpineIndexFromChapterHref(href: string | null | undefined): number | null {
+  if (!href) return null;
+  const match = /chapter-(\d+)\.xhtml/i.exec(href);
+  if (!match) return null;
+  const chapterNumber = Number(match[1]);
+  if (!Number.isFinite(chapterNumber) || chapterNumber < 1) return null;
+  return chapterNumber - 1;
+}
+
+/** Prefer CFI spine step; fall back to chapter-NNNN href (kobo source / path). */
+export function resolveResumeSpineIndex(input: { cfi?: string | null; chapterHref?: string | null }): number | null {
+  return parseSpineIndexFromCfi(input.cfi) ?? parseSpineIndexFromChapterHref(input.chapterHref);
+}
+
+/**
+ * Build a chapter-start CFI for a 0-based spine index.
+ * Foliate restores via goTo(cfi) before percentage, so this keeps the same chapter
+ * after an append even when chapter lengths are unequal.
+ *
+ * Include a document path after `!`. Bare `epubcfi(/6/N!)` is treated as incomplete by
+ * Foliate and lands one spine item too far; `/4/2/1:0` is the usual body/text start.
+ */
+export function buildChapterStartCfi(spineIndex: number): string | null {
+  if (!Number.isInteger(spineIndex) || spineIndex < 0) return null;
+  const step = (spineIndex + 1) * 2;
+  return `epubcfi(/6/${step}!/4/2/1:0)`;
+}
+
+/**
  * Rescale reading percentage after chapters were appended.
  * Prefers chapter-relative resume; falls back to chapter-count ratio when no spine index.
+ * Percentage alone is only a fallback for Foliate: prefer a remapped chapter-start CFI.
  */
 export function rescaleProgressPercentage(input: {
   oldPercentage: number | null | undefined;

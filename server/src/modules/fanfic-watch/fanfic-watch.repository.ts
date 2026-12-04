@@ -156,12 +156,16 @@ export class FanficWatchRepository {
         userId: readingProgress.userId,
         percentage: readingProgress.percentage,
         cfi: readingProgress.cfi,
+        koboLocationSource: readingProgress.koboLocationSource,
       })
       .from(readingProgress)
       .where(eq(readingProgress.bookFileId, fileId));
   }
 
-  async clearLocatorsAndSetPercentage(fileId: number, updates: Array<{ userId: number; percentage: number | null }>): Promise<void> {
+  async clearLocatorsAndSetPercentage(
+    fileId: number,
+    updates: Array<{ userId: number; percentage: number | null; cfi?: string | null; koboLocationSource?: string | null }>,
+  ): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx
         .update(readingProgress)
@@ -177,11 +181,13 @@ export class FanficWatchRepository {
         .where(eq(readingProgress.bookFileId, fileId));
 
       for (const update of updates) {
-        if (update.percentage == null) continue;
+        if (update.percentage == null && update.cfi == null && update.koboLocationSource === undefined) continue;
         await tx
           .update(readingProgress)
           .set({
-            percentage: update.percentage,
+            ...(update.percentage != null ? { percentage: update.percentage } : {}),
+            ...(update.cfi !== undefined ? { cfi: update.cfi } : {}),
+            ...(update.koboLocationSource !== undefined ? { koboLocationSource: update.koboLocationSource } : {}),
             updatedAt: new Date(),
             textUpdatedAt: new Date(),
           })
