@@ -76,12 +76,11 @@ function handleDismiss() {
 </script>
 
 <template>
-  <div
-    v-if="canWatch"
-    class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5"
-    :class="showPullActions ? 'justify-between' : ''"
-    data-testid="fanfic-watch-panel"
-  >
+  <!--
+    `contents` lets Link/Watch sit on the format row with EPUB, while Pull/Dismiss
+    use basis-full to wrap onto their own left-justified row underneath.
+  -->
+  <div v-if="canWatch" class="contents" data-testid="fanfic-watch-panel">
     <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
       <a
         v-if="linkUrl"
@@ -95,7 +94,7 @@ function handleDismiss() {
         <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />
         <span class="truncate">{{ t('fanficWatch.linkLabel') }}</span>
       </a>
-      <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex shrink-0 items-center gap-1.5">
         <ToggleSwitch :id="watchId" :model-value="enabled" :disabled="saving || pullUnsupported || busy" @update:model-value="handleToggleWatch" />
         <label :for="watchId" class="text-xs text-foreground">{{ t('fanficWatch.watch') }}</label>
       </div>
@@ -105,7 +104,7 @@ function handleDismiss() {
       {{ t('fanficWatch.bookPerFileWarning') }}
     </p>
 
-    <div v-if="showPullActions" class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2" data-testid="fanfic-watch-pull-actions">
+    <div v-if="showPullActions" class="flex w-full basis-full flex-wrap items-center justify-start gap-2" data-testid="fanfic-watch-pull-actions">
       <button
         type="button"
         class="relative inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-md px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"

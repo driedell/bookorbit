@@ -1996,7 +1996,7 @@ watch(
         </div>
       </div>
 
-      <!-- Format badges + provider links + fanfic Link/Watch (+ Pull/Dismiss on the right) -->
+      <!-- Format badges + provider links + fanfic Link/Watch; Pull/Dismiss wrap left under the row -->
       <div
         v-if="formatEntries.length || providerLinks.length || unlinkedCommunityBadges.length || fanficCanWatch"
         class="flex w-full flex-wrap items-center gap-2"
