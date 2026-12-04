@@ -15,6 +15,7 @@ import { formatNumber } from '@/i18n/formatters'
 import { api } from '@/lib/api'
 import { toast } from 'vue-sonner'
 import { useLibraries } from '@/features/library/composables/useLibraries'
+import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
 import { useCoverVersions } from './useCoverVersions'
 import { useRefreshingBooks } from './useRefreshingBooks'
 import { useBookDownload } from './useBookDownload'
@@ -490,6 +491,50 @@ export function useBookBulkActions(
     toast.success(t('book.bulkActions.deleted', { count }))
   }
 
+  /**
+   * Pull updates for selected books that have fanficUpdateAvailable.
+   * Skips others. Query-scoped "select all matching" is not supported (needs explicit book ids).
+   */
+  async function handleBulkPullUpdates() {
+    if (!hasSelection()) return
+    if (querySelection?.value) {
+      toast.info(t('fanficWatch.bulkPull.queryScoped'))
+      return
+    }
+
+    const selected = selectedIds.value
+    const candidates = (books?.value ?? []).filter((book) => selected.has(book.id) && book.fanficUpdateAvailable === true)
+    const skipped = selected.size - candidates.length
+
+    if (candidates.length === 0) {
+      toast.info(t('fanficWatch.bulkPull.noneAvailable'))
+      return
+    }
+
+    let ok = 0
+    let failed = 0
+    for (const book of candidates) {
+      try {
+        await requestFanficPull(book.id)
+        ok += 1
+      } catch {
+        failed += 1
+      }
+    }
+
+    if (failed > 0 && ok === 0) {
+      toast.error(t('fanficWatch.pullFailed'))
+      return
+    }
+    if (failed > 0) {
+      toast.warning(t('fanficWatch.bulkPull.partial', { ok, failed, total: candidates.length }))
+      return
+    }
+    toast.success(
+      skipped > 0 ? t('fanficWatch.bulkPull.requestedSkipped', { count: ok, skipped }) : t('fanficWatch.bulkPull.requested', { count: ok }),
+    )
+  }
+
   return {
     inFlight,
     cancelInFlight: tracker.cancel,
@@ -503,6 +548,7 @@ export function useBookBulkActions(
     handleBulkSetField,
     handleBulkSetMetadataLock,
     handleDeleteSelected,
+    handleBulkPullUpdates,
     getSelectionPayload,
   }
 }

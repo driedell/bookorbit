@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
-import { BookOpen, BookText, ExternalLink, FolderCog, FolderInput, FolderPlus, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { BookOpen, BookText, Download, ExternalLink, FolderCog, FolderInput, FolderPlus, Loader2, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
+import { toast } from 'vue-sonner'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,10 +53,12 @@ const { isRefreshing } = useRefreshingBooks()
 const open = computed(() => props.book !== null && props.position !== null)
 /** The book the Send dialog is for: it stays open after the menu, and the menu's book, have gone. */
 const sendBook = ref<BookCard | null>(null)
+const pullingUpdate = ref(false)
 const anyRefreshing = computed(() => {
   if (!props.book) return refreshing.value
   return refreshing.value || isRefreshing(props.book.id)
 })
+const showPullUpdate = computed(() => props.book?.fanficUpdateAvailable === true)
 const anchorStyle = computed(() => (props.position ? { top: `${props.position.y}px`, left: `${props.position.x}px` } : undefined))
 
 /** Choosing an item, Escape and a click elsewhere all close the menu through here. */
@@ -131,6 +135,20 @@ function openSendDialog(): void {
   sendBook.value = props.book
 }
 
+async function handlePullUpdate(): Promise<void> {
+  const currentBook = props.book
+  if (!currentBook?.fanficUpdateAvailable || pullingUpdate.value) return
+  pullingUpdate.value = true
+  try {
+    await requestFanficPull(currentBook.id)
+    toast.success(t('fanficWatch.pullRequestedToast'))
+  } catch {
+    toast.error(t('fanficWatch.pullFailed'))
+  } finally {
+    pullingUpdate.value = false
+  }
+}
+
 function handleSendOpenChange(next: boolean): void {
   if (!next) sendBook.value = null
 }
@@ -163,6 +181,11 @@ onBeforeUnmount(() => {
       <DropdownMenuItem @click="openBookDetailsInNewTab">
         <ExternalLink class="size-4 mr-2" />
         {{ t('common.openInNewTab') }}
+      </DropdownMenuItem>
+      <DropdownMenuItem v-if="showPullUpdate" data-testid="book-menu-pull-update" :disabled="pullingUpdate" @click="handlePullUpdate">
+        <Loader2 v-if="pullingUpdate" class="size-4 mr-2 animate-spin" />
+        <Download v-else class="size-4 mr-2" />
+        {{ t('fanficWatch.pullUpdate') }}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuSub v-if="canEditMetadata">

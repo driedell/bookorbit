@@ -580,6 +580,7 @@ const {
   cancelInFlight,
   hideInFlight,
   handleBulkRefreshMetadata,
+  handleBulkPullUpdates,
   handleBulkReExtractCover,
   handleBulkEmbedAudioCover,
   handleDownloadFiles,
@@ -1159,6 +1160,7 @@ defineOptions({ name: 'HomeView' })
       @edit="handleEditSelected"
       @edit-individually="handleEditIndividually"
       @refresh-metadata="handleBulkRefreshMetadata"
+      @pull-updates="handleBulkPullUpdates"
       @re-extract-cover="handleBulkReExtractCover"
       @embed-audio-cover="handleBulkEmbedAudioCover"
       @set-status="handleBulkSetStatus"

@@ -12950,6 +12950,7 @@
       "refreshMetadata": "Refresh metadata",
       "refreshConfirm": "{count, plural, one {Refresh metadata for # book?} other {Refresh metadata for # books?}}",
       "refreshConfirmAction": "Refresh",
+      "pullUpdates": "Pull updates",
       "reExtractCover": "Re-extract cover",
       "embedAudioCover": "Embed audiobook covers in read-along EPUBs",
       "embedAudioCoverConfirm": "{count, plural, one {Embed the audiobook cover in the read-along EPUB of # book? Each EPUB is rewritten.} other {Embed audiobook covers in the read-along EPUBs of # books? Each EPUB is rewritten.}}",
@@ -19569,6 +19570,13 @@
     "pullFailed": "Could not request a pull update.",
     "dismissFailed": "Could not dismiss the update.",
     "loadFailed": "Could not load watch status.",
+    "bulkPull": {
+      "noneAvailable": "None of the selected books have updates available.",
+      "queryScoped": "Select specific books to pull updates.",
+      "requested": "{count, plural, one {Pull requested for # book. Keep the BookOrbit extension available.} other {Pull requested for # books. Keep the BookOrbit extension available.}}",
+      "requestedSkipped": "{count, plural, one {Pull requested for # book} other {Pull requested for # books}}; {skipped, plural, one {# without updates skipped} other {# without updates skipped}}. Keep the BookOrbit extension available.",
+      "partial": "Pull requested for {ok} of {total} books. {failed} failed."
+    },
     "pullProgress": {
       "requesting": "Requesting pull…",
       "queued": "Waiting for the extension…",

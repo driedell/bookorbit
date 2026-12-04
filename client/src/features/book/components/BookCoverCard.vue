@@ -12,7 +12,6 @@ import { formatNumber, formatPercent } from '@/i18n/formatters'
 import { computed, inject, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
-  Bell,
   BookOpen,
   BookText,
   Check,
@@ -36,6 +35,8 @@ import {
   Trash2,
   TriangleAlert,
 } from '@lucide/vue'
+import FanficUpdateBadge from '@/features/fanfic-watch/components/FanficUpdateBadge.vue'
+import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
 import { useBookStatus, STATUS_ICONS, STATUS_COLORS } from '../composables/useBookStatus'
 import type { ReadStatus } from '@bookorbit/types'
 import {
@@ -419,6 +420,21 @@ function openQuickView() {
   emit('action', 'quick-view')
 }
 
+const pullingUpdate = ref(false)
+
+async function handlePullUpdate() {
+  if (!props.book.fanficUpdateAvailable || pullingUpdate.value) return
+  pullingUpdate.value = true
+  try {
+    await requestFanficPull(props.book.id)
+    toast.success(t('fanficWatch.pullRequestedToast'))
+  } catch {
+    toast.error(t('fanficWatch.pullFailed'))
+  } finally {
+    pullingUpdate.value = false
+  }
+}
+
 function openAuthorBrowse() {
   if (!authorQuery.value) return
   void router.push({ name: 'authors', query: { q: authorQuery.value } })
@@ -727,17 +743,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </span>
           </div>
 
-          <div
-            v-else-if="book.fanficUpdateAvailable && !selectionMode"
-            class="absolute top-1.5 right-1.5 z-20"
-            data-testid="fanfic-new-chapters-badge"
-          >
-            <span
-              class="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded-xs bg-primary/95 text-primary-foreground"
-            >
-              <Bell class="size-2.5 shrink-0" aria-hidden="true" />
-              {{ t('fanficWatch.badge') }}
-            </span>
+          <div v-else-if="book.fanficUpdateAvailable && !selectionMode" class="absolute top-1.5 right-1.5 z-20">
+            <FanficUpdateBadge />
           </div>
 
           <!-- Refresh spinner overlay -->
@@ -827,6 +834,16 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                   <DropdownMenuItem @click="openBookDetailsInNewTab">
                     <ExternalLink class="size-4 mr-2" />
                     {{ t('common.openInNewTab') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    v-if="book.fanficUpdateAvailable"
+                    data-testid="book-menu-pull-update"
+                    :disabled="pullingUpdate"
+                    @click="handlePullUpdate"
+                  >
+                    <Loader2 v-if="pullingUpdate" class="size-4 mr-2 animate-spin" />
+                    <Download v-else class="size-4 mr-2" />
+                    {{ t('fanficWatch.pullUpdate') }}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuSub>
@@ -988,6 +1005,16 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             <DropdownMenuItem @click="openBookDetailsInNewTab">
               <ExternalLink class="size-4 mr-2" />
               {{ t('common.openInNewTab') }}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="book.fanficUpdateAvailable"
+              data-testid="book-menu-pull-update"
+              :disabled="pullingUpdate"
+              @click="handlePullUpdate"
+            >
+              <Loader2 v-if="pullingUpdate" class="size-4 mr-2 animate-spin" />
+              <Download v-else class="size-4 mr-2" />
+              {{ t('fanficWatch.pullUpdate') }}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuSub>

@@ -57,6 +57,7 @@ function handleRemoveFromCollection() {
     @edit="page.handleEditSelected"
     @edit-individually="page.handleEditIndividually"
     @refresh-metadata="page.handleBulkRefreshMetadata"
+    @pull-updates="page.handleBulkPullUpdates"
     @re-extract-cover="page.handleBulkReExtractCover"
     @embed-audio-cover="page.handleBulkEmbedAudioCover"
     @set-status="page.handleBulkSetStatus"
