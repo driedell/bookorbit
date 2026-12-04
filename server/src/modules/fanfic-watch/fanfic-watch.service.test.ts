@@ -12,6 +12,7 @@ describe('FanficWatchService.reportUpdate', () => {
     update: ReturnType<typeof vi.fn>;
   };
   let notifications: { notify: ReturnType<typeof vi.fn> };
+  let bookChanges: { notify: ReturnType<typeof vi.fn> };
   let service: FanficWatchService;
 
   const placement = { bookId: 5, libraryId: 1, organizationMode: 'book_per_folder', title: 'Flirt' };
@@ -46,7 +47,8 @@ describe('FanficWatchService.reportUpdate', () => {
       ),
     };
     notifications = { notify: vi.fn().mockResolvedValue(undefined) };
-    service = new FanficWatchService(repo as any, {} as any, {} as any, notifications as any, {} as any);
+    bookChanges = { notify: vi.fn() };
+    service = new FanficWatchService(repo as any, {} as any, {} as any, notifications as any, {} as any, {} as any, {} as any, bookChanges as any);
     vi.spyOn(service as any, 'requireBook').mockResolvedValue(placement);
   });
 
@@ -192,6 +194,7 @@ describe('FanficWatchService.reportUpdate', () => {
         scope: { kind: 'user', userId: 1 },
       }),
     );
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ userId: 1 });
   });
 
   it('does not advance when remote matches baseline', async () => {
@@ -225,6 +228,7 @@ describe('FanficWatchService.reportUpdate', () => {
     expect(repo.update.mock.calls[0]![1]).not.toHaveProperty('updateAvailable');
     expect(watch.updateAvailable).toBe(false);
     expect(notifications.notify).not.toHaveBeenCalled();
+    expect(bookChanges.notify).not.toHaveBeenCalled();
   });
 
   it('throws when watch is missing', async () => {

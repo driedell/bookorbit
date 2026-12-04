@@ -10,6 +10,7 @@ import {
   type JumpBucket,
   type SortSpec,
 } from '@bookorbit/types'
+import { useFanficUpdateBadgeRefresh } from '@/features/fanfic-watch/composables/useFanficUpdateBadgeRefresh'
 import { useBookProgressRefresh } from './useBookProgressRefresh'
 import { BOOK_WINDOW_BLOCK_SIZE, useBookWindow, type BookWindowQuery } from './useBookWindow'
 import { useJumpBuckets } from './useJumpBuckets'
@@ -161,6 +162,11 @@ export function useBookViewWindow<Id extends ViewScopeId = number>(options: {
   useBookProgressRefresh(() => {
     window.reset()
     return bucketsApi.refresh()
+  })
+
+  useFanficUpdateBadgeRefresh({
+    books: window.booksProxy,
+    updateBooks: window.updateBooks,
   })
 
   const railVisible = computed(() => railEligible.value && bucketsApi.buckets.value.length >= 2)
