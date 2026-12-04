@@ -64,9 +64,10 @@ export class FanficWatchService {
    * Chrome extension Send create/overwrite: enable Watch when a Link URL is present.
    * No-ops quietly when Link is missing or the library is book_per_file.
    */
-  async enableFromExtensionSend(bookId: number, user: RequestUser): Promise<FanficWatch | null> {
+  async enableFromExtensionSend(bookId: number, user: RequestUser, opts?: { autoPull?: boolean }): Promise<FanficWatch | null> {
     const event = 'fanfic_watch.enable_from_send';
     const startedAt = Date.now();
+    const autoPull = opts?.autoPull === true;
     try {
       const placement = await this.requireBook(bookId, user);
       if (placement.organizationMode === 'book_per_file') {
@@ -82,9 +83,13 @@ export class FanficWatchService {
         );
         return null;
       }
-      const watch = await this.upsert(bookId, user, { enabled: true, site: detectFanficSite(linkUrl) });
+      const watch = await this.upsert(bookId, user, {
+        enabled: true,
+        autoPull,
+        site: detectFanficSite(linkUrl),
+      });
       this.logger.log(
-        `[${event}] [end] bookId=${bookId} userId=${user.id} watchId=${watch.id} enabled=true durationMs=${Date.now() - startedAt} - extension send watch enabled`,
+        `[${event}] [end] bookId=${bookId} userId=${user.id} watchId=${watch.id} enabled=true autoPull=${autoPull} durationMs=${Date.now() - startedAt} - extension send watch enabled`,
       );
       return watch;
     } catch (error) {
@@ -99,7 +104,7 @@ export class FanficWatchService {
     const event = 'fanfic_watch.upsert';
     const startedAt = Date.now();
     this.logger.log(
-      `[${event}] [start] bookId=${bookId} userId=${user.id} enabled=${dto.enabled} baselineChapterCount=${dto.baselineChapterCount ?? 'omit'} - upsert fanfic watch started`,
+      `[${event}] [start] bookId=${bookId} userId=${user.id} enabled=${dto.enabled} autoPull=${dto.autoPull ?? 'omit'} baselineChapterCount=${dto.baselineChapterCount ?? 'omit'} - upsert fanfic watch started`,
     );
 
     try {
@@ -115,14 +120,20 @@ export class FanficWatchService {
         throw new BadRequestException('Set a Link custom URL on this book before watching for updates.');
       }
 
+      if (dto.autoPull === true && dto.enabled !== true) {
+        throw new BadRequestException('Automatically pull updates requires Watch to be enabled.');
+      }
+
       const site = dto.site ?? detectFanficSite(linkUrl);
       const existing = await this.repo.findByUserAndBook(user.id, bookId);
       let row: FanficWatchRow;
 
       if (existing) {
         const baselinesTouched = dto.baselineChapterCount !== undefined || dto.baselineUpdatedAt !== undefined || dto.baselineWordCount !== undefined;
+        const nextAutoPull = dto.enabled === false ? false : dto.autoPull !== undefined ? dto.autoPull : existing.autoPull;
         row = await this.repo.update(existing.id, {
           enabled: dto.enabled,
+          autoPull: nextAutoPull,
           sourceUrl: linkUrl,
           site,
           ...(dto.baselineChapterCount !== undefined ? { baselineChapterCount: dto.baselineChapterCount } : {}),
@@ -141,6 +152,7 @@ export class FanficWatchService {
           userId: user.id,
           bookId,
           enabled: true,
+          autoPull: dto.autoPull === true,
           sourceUrl: linkUrl,
           site,
           baselineChapterCount: dto.baselineChapterCount ?? null,
@@ -151,7 +163,7 @@ export class FanficWatchService {
 
       const watch = this.toWatch(row, placement);
       this.logger.log(
-        `[${event}] [end] bookId=${bookId} userId=${user.id} watchId=${row.id} enabled=${row.enabled} durationMs=${Date.now() - startedAt} - upsert fanfic watch completed`,
+        `[${event}] [end] bookId=${bookId} userId=${user.id} watchId=${row.id} enabled=${row.enabled} autoPull=${row.autoPull} durationMs=${Date.now() - startedAt} - upsert fanfic watch completed`,
       );
       return watch;
     } catch (error) {
@@ -218,6 +230,8 @@ export class FanficWatchService {
         existing.dismissedRemoteChapterCount != null && dto.chapterCount != null && dto.chapterCount <= existing.dismissedRemoteChapterCount;
 
       const shouldNotify = !dismissed && !existing.updateAvailable;
+      const shouldAutoQueuePull =
+        shouldNotify && existing.autoPull === true && !existing.pullRequestedAt && placement.organizationMode !== 'book_per_file';
       const row = await this.repo.update(existing.id, {
         lastCheckedAt: now,
         ...(dto.site ? { site: dto.site } : {}),
@@ -229,6 +243,18 @@ export class FanficWatchService {
               updateAvailable: true,
               updateAvailableAt: existing.updateAvailableAt ?? now,
               dismissedRemoteChapterCount: null,
+            }
+          : {}),
+        ...(shouldAutoQueuePull
+          ? {
+              pullRequestedAt: now,
+              pullProgressStage: 'queued',
+              pullProgressDetail: null,
+              pullProgressPercent: null,
+              pullProgressCurrent: null,
+              pullProgressTotal: null,
+              pullProgressMode: null,
+              pullProgressAt: now,
             }
           : {}),
       });
@@ -257,7 +283,7 @@ export class FanficWatchService {
       }
 
       this.logger.log(
-        `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=true notified=${shouldNotify} clientUnchanged=${dto.unchanged === true} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
+        `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=true notified=${shouldNotify} autoQueuedPull=${shouldAutoQueuePull} clientUnchanged=${dto.unchanged === true} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
       );
       return this.toWatch(row, placement);
     } catch (error) {
@@ -546,6 +572,7 @@ export class FanficWatchService {
       bookId: row.bookId,
       libraryId: placement.libraryId,
       enabled: row.enabled,
+      autoPull: row.autoPull,
       sourceUrl: row.sourceUrl,
       site: row.site as FanficSite,
       bookTitle: placement.title ?? null,

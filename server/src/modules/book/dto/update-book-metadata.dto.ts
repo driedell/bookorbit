@@ -123,4 +123,9 @@ export class UpdateBookMetadataDto {
    * Manual UI edits omit this so Watch stays off until the user toggles it.
    */
   @IsOptional() @IsBoolean() enableFanficWatch?: boolean;
+  /**
+   * When true with enableFanficWatch (Chrome extension Send), also enable auto-pull on the new watch.
+   * Defaults off; omitted/false leaves autoPull false.
+   */
+  @IsOptional() @IsBoolean() enableFanficAutoPull?: boolean;
 }

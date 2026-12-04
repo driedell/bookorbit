@@ -20,6 +20,8 @@ export const fanficWatches = pgTable(
       .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
     enabled: boolean('enabled').notNull().default(true),
+    /** When true with Watch on, report-update queues Pull automatically (same as Pull Update). */
+    autoPull: boolean('auto_pull').notNull().default(false),
     /** Canonical work URL copied from the book's Link custom field when watching starts. */
     sourceUrl: text('source_url').notNull(),
     site: varchar('site', { length: 20 }).notNull().default('unknown'),

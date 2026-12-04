@@ -113,6 +113,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
 
   const canWatch = computed(() => linkUrl.value != null)
   const enabled = computed(() => watchState.value?.enabled === true)
+  const autoPull = computed(() => watchState.value?.autoPull === true)
   const updateAvailable = computed(() => watchState.value?.updateAvailable === true)
   const pullUnsupported = computed(() => watchState.value?.pullUnsupported === true)
   const pullPending = computed(() => watchState.value?.pullRequestedAt != null)
@@ -207,7 +208,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     saving.value = true
     error.value = null
     try {
-      const body: FanficWatchUpsertRequest = { enabled: next }
+      const body: FanficWatchUpsertRequest = { enabled: next, ...(next ? {} : { autoPull: false }) }
       const result = await apiJson<FanficWatch>(
         `/api/v1/books/${book.value.id}/fanfic-watch`,
         {
@@ -221,6 +222,33 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
       return result
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to update watch'
+      throw err
+    } finally {
+      saving.value = false
+    }
+  }
+
+  async function setAutoPull(next: boolean): Promise<FanficWatch> {
+    if (!canWatch.value || !enabled.value || saving.value) {
+      throw new Error('Auto-pull unavailable')
+    }
+    saving.value = true
+    error.value = null
+    try {
+      const body: FanficWatchUpsertRequest = { enabled: true, autoPull: next }
+      const result = await apiJson<FanficWatch>(
+        `/api/v1/books/${book.value.id}/fanfic-watch`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        'fanficWatch.upsertFailed',
+      )
+      watchState.value = result
+      return result
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : 'Failed to update auto-pull'
       throw err
     } finally {
       saving.value = false
@@ -284,6 +312,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     linkUrl,
     canWatch,
     enabled,
+    autoPull,
     updateAvailable,
     pullUnsupported,
     pullPending,
@@ -299,6 +328,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     dismissing,
     error,
     setEnabled,
+    setAutoPull,
     requestPull,
     dismissUpdate,
     refreshWatch,

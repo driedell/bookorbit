@@ -21,6 +21,7 @@ function watch(partial: Partial<FanficWatch> & Pick<FanficWatch, 'pullRequestedA
     bookId: 1,
     libraryId: 1,
     enabled: true,
+    autoPull: false,
     sourceUrl: 'https://archiveofourown.org/works/1',
     site: 'ao3',
     bookTitle: 'Test',

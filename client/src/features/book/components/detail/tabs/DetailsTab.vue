@@ -242,6 +242,7 @@ const {
   linkUrl: fanficLinkUrl,
   canWatch: fanficCanWatch,
   enabled: fanficWatchEnabled,
+  autoPull: fanficAutoPull,
   updateAvailable: fanficUpdateAvailable,
   pullUnsupported: fanficPullUnsupported,
   pullPending: fanficPullPending,
@@ -255,6 +256,7 @@ const {
   pulling: fanficPulling,
   dismissing: fanficDismissing,
   setEnabled: setFanficWatchEnabled,
+  setAutoPull: setFanficAutoPull,
   requestPull: requestFanficPull,
   dismissUpdate: dismissFanficUpdate,
 } = useFanficWatch(bookRef, {
@@ -269,6 +271,16 @@ async function handleFanficWatchToggle(next: boolean) {
     const watch = await setFanficWatchEnabled(next)
     emit('saved', { ...props.book, fanficWatch: watch })
     toast.success(next ? t('fanficWatch.enabledToast') : t('fanficWatch.disabledToast'))
+  } catch {
+    toast.error(t('fanficWatch.upsertFailed'))
+  }
+}
+
+async function handleFanficAutoPullToggle(next: boolean) {
+  try {
+    const watch = await setFanficAutoPull(next)
+    emit('saved', { ...props.book, fanficWatch: watch })
+    toast.success(next ? t('fanficWatch.autoPullEnabledToast') : t('fanficWatch.autoPullDisabledToast'))
   } catch {
     toast.error(t('fanficWatch.upsertFailed'))
   }
@@ -2034,6 +2046,7 @@ watch(
           :link-url="fanficLinkUrl"
           :can-watch="fanficCanWatch"
           :enabled="fanficWatchEnabled"
+          :auto-pull="fanficAutoPull"
           :update-available="fanficUpdateAvailable"
           :pull-unsupported="fanficPullUnsupported"
           :pull-pending="fanficPullPending"
@@ -2047,6 +2060,7 @@ watch(
           :pulling="fanficPulling"
           :dismissing="fanficDismissing"
           @toggle="handleFanficWatchToggle"
+          @toggle-auto-pull="handleFanficAutoPullToggle"
           @pull="handleFanficPullUpdate"
           @dismiss="handleFanficDismiss"
         />
