@@ -8,14 +8,16 @@ describe('ToggleSwitch', () => {
     const track = wrapper.get('[role="switch"]')
     const thumb = track.get('span')
 
-    expect(track.classes()).toContain('overflow-hidden')
-    expect(thumb.classes()).toEqual(expect.arrayContaining(['absolute', 'start-0']))
+    expect(track.classes()).toEqual(expect.arrayContaining(['border-muted-foreground', 'bg-card']))
+    expect(thumb.classes()).toEqual(expect.arrayContaining(['absolute', 'start-0.5', 'bg-muted-foreground']))
     expect(track.attributes('aria-checked')).toBe('false')
 
     await wrapper.setProps({ modelValue: true })
 
-    expect(thumb.classes()).toContain('start-4')
-    expect(thumb.classes()).not.toContain('start-0')
+    expect(track.classes()).toEqual(expect.arrayContaining(['border-primary', 'bg-primary']))
+    expect(thumb.classes()).toContain('start-[1.25rem]')
+    expect(thumb.classes()).toContain('bg-primary-foreground')
+    expect(thumb.classes()).not.toContain('start-0.5')
     expect(track.attributes('aria-checked')).toBe('true')
   })
 
