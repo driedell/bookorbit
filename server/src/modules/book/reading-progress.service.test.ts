@@ -33,6 +33,7 @@ function makeService() {
     verifyFileAccess: vi.fn().mockResolvedValue({ id: 64 }),
     saveProgress: vi.fn().mockResolvedValue(undefined),
     clearFileProgress: vi.fn().mockResolvedValue(undefined),
+    clearFanficNewContentUnreadForOpenedFile: vi.fn().mockResolvedValue(undefined),
   };
   const repo = {
     findProgress: vi.fn().mockResolvedValue(storedRow()),
@@ -70,8 +71,16 @@ describe('ReadingProgressService', () => {
     const { service, books } = makeService();
     const result = await service.forFile(64, user);
     expect(books.getProgress).toHaveBeenCalledWith(7, 64, user);
+    expect(books.clearFanficNewContentUnreadForOpenedFile).toHaveBeenCalledWith(7, 64, user);
     expect(result.items).toHaveLength(1);
     expect(result.items[0]!.fileId).toBe(64);
+  });
+
+  it('does not clear fanfic Ready when listing every file of a book (Details)', async () => {
+    const { service, books, repo } = makeService();
+    repo.findProgressByBook.mockResolvedValue([{ fileId: 64, ...storedRow() }]);
+    await service.forBook(60, user);
+    expect(books.clearFanficNewContentUnreadForOpenedFile).not.toHaveBeenCalled();
   });
 
   it('checks book access before listing every file of the book', async () => {
