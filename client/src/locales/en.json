@@ -20701,6 +20701,7 @@
     "watch": "Watch for Updates",
     "newChapters": "New chapters are available on the source site.",
     "pullUpdate": "Pull update",
+    "pulling": "Pulling…",
     "pullPending": "Waiting for extension",
     "pullInProgress": "Pull in progress. Keep the BookOrbit extension available.",
     "dismiss": "Dismiss",

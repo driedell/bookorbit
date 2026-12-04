@@ -1901,10 +1901,10 @@ watch(
         </div>
       </div>
 
-      <!-- Format badges + provider links + fanfic Link/Watch -->
+      <!-- Format badges + provider links + fanfic Link/Watch (+ Pull/Dismiss on the right) -->
       <div
         v-if="formatEntries.length || providerLinks.length || unlinkedCommunityBadges.length || fanficCanWatch"
-        class="flex flex-wrap items-center gap-2"
+        class="flex w-full flex-wrap items-center gap-2"
       >
         <BookFormatChip
           v-for="entry in formatEntries"
