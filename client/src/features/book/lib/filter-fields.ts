@@ -102,6 +102,7 @@ export const FILTER_FIELD_KINDS: Record<StaticRuleField, FilterKind> = {
   format: 'list',
   storyGuide: 'choice',
   fanficNewChapters: 'choice',
+  fanficNewContentDownloaded: 'choice',
   fileSize: 'number',
   pageCount: 'number',
   addedAt: 'date',
@@ -151,6 +152,7 @@ export const FILTER_FIELD_ICONS: Record<StaticRuleField, Component> = {
   format: FileType,
   storyGuide: Sparkles,
   fanficNewChapters: Newspaper,
+  fanficNewContentDownloaded: Newspaper,
   fileSize: HardDrive,
   pageCount: FileText,
   addedAt: CalendarPlus,
@@ -187,7 +189,7 @@ export const FILTER_FIELD_GROUPS: { key: Exclude<FilterGroupKey, 'custom'>; fiel
   },
   {
     key: 'reading',
-    fields: ['readStatus', 'readProgress', 'rating', 'startedAt', 'finishedAt', 'seriesStatus', 'fanficNewChapters'],
+    fields: ['readStatus', 'readProgress', 'rating', 'startedAt', 'finishedAt', 'seriesStatus', 'fanficNewChapters', 'fanficNewContentDownloaded'],
   },
   { key: 'cawpile', fields: [...CAWPILE_RULE_FIELDS] },
   {

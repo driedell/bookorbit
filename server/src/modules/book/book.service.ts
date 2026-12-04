@@ -2822,6 +2822,10 @@ export class BookService {
     const previous = await this.bookRepo.findProgress(userId, fileId);
     const now = new Date();
     const text = await this.resolveTextPosition(fileId, dto, previous ?? null);
+    // Opening / reading in the web reader clears "new content downloaded" for this book.
+    if (dto.source !== 'narration' && this.fanficWatchService) {
+      await this.fanficWatchService.clearNewContentUnread(userId, file.bookId);
+    }
     await this.bookRepo.upsertProgress(
       userId,
       fileId,

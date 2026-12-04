@@ -37,6 +37,8 @@ describe('FanficWatchService.reportUpdate', () => {
           remoteWordCount: null,
           updateAvailable: false,
           updateAvailableAt: null,
+          newContentUnread: false,
+          contentDownloadedAt: null,
           lastCheckedAt: null,
           pullRequestedAt: null,
           lastPulledAt: null,
@@ -177,6 +179,8 @@ describe('FanficWatchService.reportUpdate', () => {
       dismissedRemoteChapterCount: null,
       updateAvailable: false,
       updateAvailableAt: null,
+      newContentUnread: true,
+      contentDownloadedAt: new Date('2026-12-02T00:00:00.000Z'),
       pullRequestedAt: null,
     });
 
@@ -190,6 +194,7 @@ describe('FanficWatchService.reportUpdate', () => {
       5,
       expect.objectContaining({
         updateAvailable: true,
+        newContentUnread: false,
         remoteChapterCount: 25,
       }),
     );
@@ -304,6 +309,48 @@ describe('FanficWatchService.reportUpdate', () => {
   it('throws when watch is missing', async () => {
     repo.findByUserAndBook.mockResolvedValue(null);
     await expect(service.reportUpdate(5, user, { chapterCount: 25 })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('FanficWatchService.clearNewContentUnread', () => {
+  const userId = 1;
+  let repo: {
+    findByUserAndBook: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
+  let bookChanges: { notify: ReturnType<typeof vi.fn> };
+  let service: FanficWatchService;
+
+  beforeEach(() => {
+    repo = {
+      findByUserAndBook: vi.fn(),
+      update: vi.fn().mockResolvedValue({ id: 5, newContentUnread: false }),
+    };
+    bookChanges = { notify: vi.fn() };
+    service = new FanficWatchService(
+      repo as any,
+      {} as any,
+      {} as any,
+      { notify: vi.fn() } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      bookChanges as any,
+    );
+  });
+
+  it('clears unread downloaded content and notifies book changes', async () => {
+    repo.findByUserAndBook.mockResolvedValue({ id: 5, bookId: 5, userId: 1, newContentUnread: true });
+    await expect(service.clearNewContentUnread(userId, 5)).resolves.toBe(true);
+    expect(repo.update).toHaveBeenCalledWith(5, { newContentUnread: false });
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ userId: 1 });
+  });
+
+  it('no-ops when the badge is already clear', async () => {
+    repo.findByUserAndBook.mockResolvedValue({ id: 5, bookId: 5, userId: 1, newContentUnread: false });
+    await expect(service.clearNewContentUnread(userId, 5)).resolves.toBe(false);
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(bookChanges.notify).not.toHaveBeenCalled();
   });
 });
 

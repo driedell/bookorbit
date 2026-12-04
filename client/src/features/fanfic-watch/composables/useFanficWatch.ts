@@ -115,6 +115,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
   const enabled = computed(() => watchState.value?.enabled === true)
   const autoPull = computed(() => watchState.value?.autoPull === true)
   const updateAvailable = computed(() => watchState.value?.updateAvailable === true)
+  const newContentUnread = computed(() => watchState.value?.newContentUnread === true)
   const pullUnsupported = computed(() => watchState.value?.pullUnsupported === true)
   const pullPending = computed(() => watchState.value?.pullRequestedAt != null)
   const pullBusy = computed(() => pulling.value || pullPending.value)
@@ -314,6 +315,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     enabled,
     autoPull,
     updateAvailable,
+    newContentUnread,
     pullUnsupported,
     pullPending,
     pullBusy,

@@ -46,7 +46,7 @@ export class FanficWatchService {
     return this.toWatch(row, placement);
   }
 
-  async list(user: RequestUser, filters: { enabled?: boolean; updateAvailable?: boolean; pendingPull?: boolean }) {
+  async list(user: RequestUser, filters: { enabled?: boolean; updateAvailable?: boolean; newContentUnread?: boolean; pendingPull?: boolean }) {
     const rows = await this.repo.listForUser(user.id, filters);
     return {
       items: rows.map((row) =>
@@ -142,7 +142,15 @@ export class FanficWatchService {
           // Baseline reset (e.g. truncated stand-in) must clear a prior Dismiss so the next
           // report-update can surface update-available again for the same remote chapter count.
           ...(baselinesTouched ? { dismissedRemoteChapterCount: null } : {}),
-          ...(dto.enabled === false ? { updateAvailable: false, updateAvailableAt: null, pullRequestedAt: null, ...this.clearedPullProgress() } : {}),
+          ...(dto.enabled === false
+            ? {
+                updateAvailable: false,
+                updateAvailableAt: null,
+                newContentUnread: false,
+                pullRequestedAt: null,
+                ...this.clearedPullProgress(),
+              }
+            : {}),
         });
       } else {
         if (!dto.enabled) {
@@ -242,6 +250,8 @@ export class FanficWatchService {
           ? {
               updateAvailable: true,
               updateAvailableAt: existing.updateAvailableAt ?? now,
+              // A newer remote update supersedes unread downloaded content (badge 1 wins).
+              newContentUnread: false,
               dismissedRemoteChapterCount: null,
             }
           : {}),
@@ -263,8 +273,8 @@ export class FanficWatchService {
         const title = placement.title?.trim() || `Book ${bookId}`;
         await this.notifications.notify({
           type: NotificationType.FanficNewChapters,
-          title: `${title} has new chapters`,
-          message: this.buildUpdateMessage(dto),
+          title: `${title}: update available`,
+          message: this.buildUpdateMessage(dto) ?? 'New chapters on the source site. Pull to download.',
           actionUrl: `/books/${bookId}`,
           meta: {
             bookId,
@@ -277,8 +287,8 @@ export class FanficWatchService {
         });
       }
 
-      // User-scoped New Chapters flag flipped on: library badges re-read without a reload.
-      if (shouldNotify) {
+      // User-scoped badge flags flipped: library badges re-read without a reload.
+      if (shouldNotify || (!dismissed && existing.newContentUnread)) {
         this.bookChanges?.notify({ userId: user.id });
       }
 
@@ -366,6 +376,18 @@ export class FanficWatchService {
       this.bookChanges?.notify({ userId: user.id });
     }
     return this.toWatch(row, placement);
+  }
+
+  /**
+   * Clears the "new content downloaded" badge when the user opens the book in the web reader.
+   * Idempotent; no-ops when the flag is already false.
+   */
+  async clearNewContentUnread(userId: number, bookId: number): Promise<boolean> {
+    const existing = await this.repo.findByUserAndBook(userId, bookId);
+    if (!existing?.newContentUnread) return false;
+    await this.repo.update(existing.id, { newContentUnread: false });
+    this.bookChanges?.notify({ userId });
+    return true;
   }
 
   async replaceEpub(
@@ -467,6 +489,9 @@ export class FanficWatchService {
       const row = await this.repo.update(existing.id, {
         updateAvailable: false,
         updateAvailableAt: null,
+        // Successful replace: clear Update available, mark downloaded content as unread until Read.
+        newContentUnread: true,
+        contentDownloadedAt: now,
         pullRequestedAt: null,
         lastPulledAt: now,
         lastCheckedAt: now,
@@ -488,7 +513,7 @@ export class FanficWatchService {
 
       const requesterResume = percentageUpdates.find((row) => row.userId === user.id);
       const watch = this.toWatch(row, placement);
-      // Replace clears update-available; library badges should drop without a browser reload.
+      // Replace flips Update → Ready; library badges should refresh without a browser reload.
       this.bookChanges?.notify({ userId: user.id });
       this.logger.log(
         `[${event}] [end] bookId=${bookId} fileId=${replacedFileId} chapterIndex=${spineIndex ?? 'null'} durationMs=${Date.now() - startedAt} - fanfic epub replace completed`,
@@ -515,9 +540,12 @@ export class FanficWatchService {
 
   async attachCardFlags(cards: BookCard[], userId: number): Promise<void> {
     const bookIds = cards.map((card) => card.id);
-    const flagged = await this.repo.findUpdateAvailableBookIds(userId, bookIds);
+    const flagged = await this.repo.findLibraryBadgeFlags(userId, bookIds);
     for (const card of cards) {
-      if (flagged.has(card.id)) card.fanficUpdateAvailable = true;
+      const flags = flagged.get(card.id);
+      if (!flags) continue;
+      if (flags.updateAvailable) card.fanficUpdateAvailable = true;
+      if (flags.newContentUnread) card.fanficNewContentUnread = true;
     }
   }
 
@@ -586,6 +614,8 @@ export class FanficWatchService {
       remoteWordCount: row.remoteWordCount,
       updateAvailable: row.updateAvailable,
       updateAvailableAt: row.updateAvailableAt?.toISOString() ?? null,
+      newContentUnread: row.newContentUnread,
+      contentDownloadedAt: row.contentDownloadedAt?.toISOString() ?? null,
       lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
       pullRequestedAt: row.pullRequestedAt?.toISOString() ?? null,
       lastPulledAt: row.lastPulledAt?.toISOString() ?? null,

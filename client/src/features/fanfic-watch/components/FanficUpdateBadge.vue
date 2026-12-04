@@ -1,27 +1,42 @@
 <script setup lang="ts">
-import { Bell } from '@lucide/vue'
+import { computed } from 'vue'
+import { Bell, BookOpenCheck } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** Softer chip for list/table rows (matches missing-badge density). */
     soft?: boolean
+    /** Update available (source ahead) vs new content downloaded (ready to read). */
+    kind?: 'update' | 'downloaded'
   }>(),
-  { soft: false },
+  { soft: false, kind: 'update' },
 )
 
 const { t } = useI18n()
+
+const label = computed(() => (props.kind === 'downloaded' ? t('fanficWatch.badgeDownloaded') : t('fanficWatch.badge')))
+const testId = computed(() => (props.kind === 'downloaded' ? 'fanfic-downloaded-badge' : 'fanfic-new-chapters-badge'))
+const softClass = computed(() =>
+  props.kind === 'downloaded'
+    ? 'text-[10px] tracking-wider px-1.5 py-0.5 bg-accent text-accent-foreground'
+    : 'text-[10px] tracking-wider px-1.5 py-0.5 bg-primary/15 text-primary',
+)
+const solidClass = computed(() =>
+  props.kind === 'downloaded'
+    ? 'text-[9px] px-1.5 py-0.5 bg-accent text-accent-foreground'
+    : 'text-[9px] px-1.5 py-0.5 bg-primary/95 text-primary-foreground',
+)
 </script>
 
 <template>
   <span
-    data-testid="fanfic-new-chapters-badge"
+    :data-testid="testId"
     class="inline-flex items-center gap-1 font-semibold uppercase tracking-widest rounded-xs shrink-0"
-    :class="
-      soft ? 'text-[10px] tracking-wider px-1.5 py-0.5 bg-primary/15 text-primary' : 'text-[9px] px-1.5 py-0.5 bg-primary/95 text-primary-foreground'
-    "
+    :class="soft ? softClass : solidClass"
   >
-    <Bell class="size-2.5 shrink-0" aria-hidden="true" />
-    {{ t('fanficWatch.badge') }}
+    <BookOpenCheck v-if="kind === 'downloaded'" class="size-2.5 shrink-0" aria-hidden="true" />
+    <Bell v-else class="size-2.5 shrink-0" aria-hidden="true" />
+    {{ label }}
   </span>
 </template>

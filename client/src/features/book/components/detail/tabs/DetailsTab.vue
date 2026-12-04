@@ -244,6 +244,7 @@ const {
   enabled: fanficWatchEnabled,
   autoPull: fanficAutoPull,
   updateAvailable: fanficUpdateAvailable,
+  newContentUnread: fanficNewContentUnread,
   pullUnsupported: fanficPullUnsupported,
   pullPending: fanficPullPending,
   pullBusy: fanficPullBusy,
@@ -2048,6 +2049,7 @@ watch(
           :enabled="fanficWatchEnabled"
           :auto-pull="fanficAutoPull"
           :update-available="fanficUpdateAvailable"
+          :new-content-unread="fanficNewContentUnread"
           :pull-unsupported="fanficPullUnsupported"
           :pull-pending="fanficPullPending"
           :pull-busy="fanficPullBusy"

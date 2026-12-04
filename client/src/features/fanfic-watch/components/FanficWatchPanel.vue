@@ -11,6 +11,7 @@ const props = defineProps<{
   enabled: boolean
   autoPull: boolean
   updateAvailable: boolean
+  newContentUnread?: boolean
   pullUnsupported: boolean
   pullPending: boolean
   pullBusy?: boolean
@@ -119,6 +120,13 @@ function handleDismiss() {
 
     <p v-if="pullUnsupported" class="basis-full text-xs text-amber-600 dark:text-amber-400">
       {{ t('fanficWatch.bookPerFileWarning') }}
+    </p>
+
+    <p v-else-if="enabled && updateAvailable" class="basis-full text-xs text-primary" data-testid="fanfic-watch-update-available">
+      {{ t('fanficWatch.newChapters') }}
+    </p>
+    <p v-else-if="enabled && newContentUnread" class="basis-full text-xs text-accent-foreground" data-testid="fanfic-watch-downloaded-ready">
+      {{ t('fanficWatch.newContentDownloaded') }}
     </p>
 
     <div v-if="showPullActions" class="flex w-full basis-full flex-wrap items-center justify-start gap-2" data-testid="fanfic-watch-pull-actions">

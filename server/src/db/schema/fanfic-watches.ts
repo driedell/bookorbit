@@ -33,6 +33,13 @@ export const fanficWatches = pgTable(
     remoteWordCount: integer('remote_word_count'),
     updateAvailable: boolean('update_available').notNull().default(false),
     updateAvailableAt: timestamptz('update_available_at'),
+    /**
+     * True after a successful Pull replace until the user opens the book in the web reader.
+     * Cleared when a newer remote update is detected (Update available takes over).
+     */
+    newContentUnread: boolean('new_content_unread').notNull().default(false),
+    /** When the library EPUB was last successfully replaced by Pull / auto-pull. */
+    contentDownloadedAt: timestamptz('content_downloaded_at'),
     /** Remote chapter count the user dismissed without pulling; suppress notify until remote advances. */
     dismissedRemoteChapterCount: integer('dismissed_remote_chapter_count'),
     lastCheckedAt: timestamptz('last_checked_at'),
@@ -58,6 +65,7 @@ export const fanficWatches = pgTable(
   (t) => [
     uniqueIndex('fanfic_watches_user_book_uidx').on(t.userId, t.bookId),
     index('fanfic_watches_user_update_idx').on(t.userId, t.updateAvailable),
+    index('fanfic_watches_user_new_content_idx').on(t.userId, t.newContentUnread),
     index('fanfic_watches_user_pull_idx').on(t.userId, t.pullRequestedAt),
     index('fanfic_watches_enabled_checked_idx').on(t.enabled, t.lastCheckedAt),
     index('fanfic_watches_book_idx').on(t.bookId),
