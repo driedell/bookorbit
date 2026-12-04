@@ -9,6 +9,7 @@ const props = defineProps<{
   linkUrl: string | null
   canWatch: boolean
   enabled: boolean
+  autoPull: boolean
   updateAvailable: boolean
   pullUnsupported: boolean
   pullPending: boolean
@@ -26,12 +27,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggle: [enabled: boolean]
+  toggleAutoPull: [autoPull: boolean]
   pull: []
   dismiss: []
 }>()
 
 const { t } = useI18n()
 const watchId = computed(() => `fanfic-watch-${props.bookId}${props.idSuffix ? `-${props.idSuffix}` : ''}`)
+const autoPullId = computed(() => `fanfic-auto-pull-${props.bookId}${props.idSuffix ? `-${props.idSuffix}` : ''}`)
 const busy = computed(() => props.pullBusy ?? (props.pulling || props.pullPending))
 const showPullActions = computed(() => props.enabled && (props.updateAvailable || props.pullPending || props.pulling))
 
@@ -66,6 +69,10 @@ function handleToggleWatch(next: boolean) {
   emit('toggle', next)
 }
 
+function handleToggleAutoPull(next: boolean) {
+  emit('toggleAutoPull', next)
+}
+
 function handlePullUpdate() {
   emit('pull')
 }
@@ -97,6 +104,15 @@ function handleDismiss() {
       <div class="flex shrink-0 items-center gap-1.5">
         <ToggleSwitch :id="watchId" :model-value="enabled" :disabled="saving || pullUnsupported || busy" @update:model-value="handleToggleWatch" />
         <label :for="watchId" class="text-xs text-foreground">{{ t('fanficWatch.watch') }}</label>
+      </div>
+      <div v-if="enabled" class="flex shrink-0 items-center gap-1.5" data-testid="fanfic-auto-pull">
+        <ToggleSwitch
+          :id="autoPullId"
+          :model-value="autoPull"
+          :disabled="saving || pullUnsupported || busy"
+          @update:model-value="handleToggleAutoPull"
+        />
+        <label :for="autoPullId" class="text-xs text-foreground">{{ t('fanficWatch.autoPull') }}</label>
       </div>
     </div>
 

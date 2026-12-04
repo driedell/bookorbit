@@ -2176,7 +2176,9 @@ export class BookService {
       const shouldEnableFanficWatch =
         dto.enableFanficWatch === true || (Boolean(apiKeyCredentialOf(user)) && dto.customMetadata !== undefined && detail.fanficWatch == null);
       if (shouldEnableFanficWatch && this.fanficWatchService) {
-        await this.fanficWatchService.enableFromExtensionSend(id, user);
+        await this.fanficWatchService.enableFromExtensionSend(id, user, {
+          autoPull: dto.enableFanficAutoPull === true,
+        });
       }
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} enableFanficWatch=${shouldEnableFanficWatch} - metadata update completed`,

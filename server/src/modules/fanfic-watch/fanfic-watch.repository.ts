@@ -44,6 +44,7 @@ export class FanficWatchRepository {
         userId: fanficWatches.userId,
         bookId: fanficWatches.bookId,
         enabled: fanficWatches.enabled,
+        autoPull: fanficWatches.autoPull,
         sourceUrl: fanficWatches.sourceUrl,
         site: fanficWatches.site,
         baselineChapterCount: fanficWatches.baselineChapterCount,

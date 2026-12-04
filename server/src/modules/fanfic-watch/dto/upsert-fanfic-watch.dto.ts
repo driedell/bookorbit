@@ -6,6 +6,11 @@ export class UpsertFanficWatchDto {
   @IsBoolean()
   enabled!: boolean;
 
+  /** When true, report-update queues Pull; requires enabled=true. */
+  @IsOptional()
+  @IsBoolean()
+  autoPull?: boolean;
+
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @Type(() => Number)

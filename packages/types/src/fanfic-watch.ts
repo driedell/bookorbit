@@ -27,6 +27,8 @@ export type FanficWatch = {
   bookId: number;
   libraryId: number;
   enabled: boolean;
+  /** When true with Watch on, report-update queues Pull automatically. */
+  autoPull: boolean;
   sourceUrl: string;
   site: FanficSite;
   bookTitle: string | null;
@@ -67,6 +69,8 @@ export type FanficWatchListResponse = {
 
 export type FanficWatchUpsertRequest = {
   enabled: boolean;
+  /** Requires Watch; omitted on update keeps the existing value; insert defaults false. */
+  autoPull?: boolean;
   /** Optional initial baselines when enabling (e.g. from the last Send). */
   baselineChapterCount?: number | null;
   baselineUpdatedAt?: string | null;

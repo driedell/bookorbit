@@ -1,0 +1,1 @@
+ALTER TABLE "fanfic_watches" ADD COLUMN "auto_pull" boolean DEFAULT false NOT NULL;
