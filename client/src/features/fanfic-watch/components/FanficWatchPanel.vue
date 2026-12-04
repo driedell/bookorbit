@@ -84,23 +84,24 @@ function handleDismiss() {
 
 <template>
   <!--
-    `contents` lets Link/Watch sit on the format row with EPUB, while Pull/Dismiss
-    use basis-full to wrap onto their own left-justified row underneath.
+    `contents` keeps Link on the format row with EPUB. Watch + Auto-pull wrap to their own
+    row underneath; Pull/Dismiss wrap to a third left-justified row when an update is available.
   -->
   <div v-if="canWatch" class="contents" data-testid="fanfic-watch-panel">
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-      <a
-        v-if="linkUrl"
-        :href="linkUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="inline-flex h-6 min-w-0 max-w-[12rem] items-center gap-1 rounded-md border border-border px-2 text-xs text-primary transition-colors hover:bg-muted/60"
-        :title="linkUrl"
-        data-testid="fanfic-watch-link"
-      >
-        <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />
-        <span class="truncate">{{ t('fanficWatch.linkLabel') }}</span>
-      </a>
+    <a
+      v-if="linkUrl"
+      :href="linkUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="inline-flex h-6 min-w-0 max-w-[12rem] items-center gap-1 rounded-md border border-border px-2 text-xs text-primary transition-colors hover:bg-muted/60"
+      :title="linkUrl"
+      data-testid="fanfic-watch-link"
+    >
+      <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />
+      <span class="truncate">{{ t('fanficWatch.linkLabel') }}</span>
+    </a>
+
+    <div class="flex w-full basis-full flex-wrap items-center justify-start gap-x-4 gap-y-1.5" data-testid="fanfic-watch-toggles">
       <div class="flex shrink-0 items-center gap-1.5">
         <ToggleSwitch :id="watchId" :model-value="enabled" :disabled="saving || pullUnsupported || busy" @update:model-value="handleToggleWatch" />
         <label :for="watchId" class="text-xs text-foreground">{{ t('fanficWatch.watch') }}</label>

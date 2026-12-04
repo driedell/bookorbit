@@ -34,6 +34,6 @@ function handleChange(value: boolean) {
       />
       <label :for="inputId" class="settings-label cursor-pointer">{{ props.label }}</label>
     </div>
-    <FieldHint v-if="brief" :id="`${inputId}-hint`" :brief="brief" class="ps-[2.875rem]" />
+    <FieldHint v-if="brief" :id="`${inputId}-hint`" :brief="brief" class="ps-[3.25rem]" />
   </div>
 </template>
