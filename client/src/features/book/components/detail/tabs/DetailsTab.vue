@@ -1913,7 +1913,7 @@ watch(
         </div>
       </div>
 
-      <!-- Format badges + provider links + fanfic Link; Watch/Auto-pull and Pull/Dismiss wrap under via FanficWatchPanel -->
+      <!-- Format badges + provider links + fanfic Link; stacked Watch/Auto-pull and Pull/Dismiss wrap under via FanficWatchPanel -->
       <div
         v-if="formatEntries.length || providerLinks.length || unlinkedCommunityBadges.length || fanficCanWatch"
         class="flex w-full flex-wrap items-center gap-2"
