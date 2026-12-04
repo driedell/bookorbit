@@ -1,0 +1,37 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const apiJson = vi.fn()
+const wakeExtensionPullUpdate = vi.fn()
+
+vi.mock('@/lib/api-json', () => ({ apiJson }))
+vi.mock('../extension-bridge', () => ({ wakeExtensionPullUpdate }))
+
+describe('requestFanficPull', () => {
+  beforeEach(() => {
+    apiJson.mockReset()
+    wakeExtensionPullUpdate.mockReset()
+  })
+
+  it('posts pull then wakes the extension with watch source fields', async () => {
+    apiJson.mockResolvedValue({
+      watch: {
+        id: 1,
+        bookId: 42,
+        libraryId: 7,
+        sourceUrl: 'https://archiveofourown.org/works/1',
+        updateAvailable: true,
+      },
+    })
+
+    const { requestFanficPull } = await import('../request-pull')
+    const watch = await requestFanficPull(42)
+
+    expect(apiJson).toHaveBeenCalledWith('/api/v1/books/42/fanfic-watch/pull', { method: 'POST' }, 'fanficWatch.pullFailed')
+    expect(wakeExtensionPullUpdate).toHaveBeenCalledWith({
+      bookId: 42,
+      linkUrl: 'https://archiveofourown.org/works/1',
+      libraryId: 7,
+    })
+    expect(watch.bookId).toBe(42)
+  })
+})

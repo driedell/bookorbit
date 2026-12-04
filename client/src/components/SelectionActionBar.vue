@@ -116,6 +116,7 @@ const emit = defineEmits<{
   'refresh-metadata': [options: IgnoreCacheOptions]
   're-extract-cover': []
   'embed-audio-cover': []
+  'pull-updates': []
   'set-status': [patch: BulkReadingStatePatch]
   'set-rating': [rating: number | null]
   'set-field': [field: BulkEditableField, value: BulkEditableValue]
@@ -194,6 +195,7 @@ const linkDisabledText = computed(() => {
       return null
   }
 })
+const canPullUpdates = computed(() => canBulkActions.value)
 const canShowMoreMenu = computed(
   () =>
     canDownload.value ||
@@ -203,8 +205,13 @@ const canShowMoreMenu = computed(
     canMerge.value ||
     canLink.value ||
     canGenerateReadAloud.value ||
-    canGenerateStoryGuide.value,
+    canGenerateStoryGuide.value ||
+    canPullUpdates.value,
 )
+
+function onPullUpdates() {
+  emit('pull-updates')
+}
 const canShare = computed(() => hasPermission('email_send') || canDownload.value)
 const numericFieldSelected = computed(() => bulkField.value === 'publishedYear')
 const arrayFieldSelected = computed(() => (BULK_EDITABLE_ARRAY_FIELDS as readonly string[]).includes(bulkField.value))
@@ -685,7 +692,18 @@ watch(
                           </DropdownMenuSubContent>
                         </DropdownMenuSub>
                       </template>
-                      <DropdownMenuSeparator v-if="canEditMetadata && (canDownload || canExportGuides)" />
+                      <DropdownMenuSeparator v-if="canEditMetadata && canPullUpdates" />
+                      <DropdownMenuItem
+                        v-if="canPullUpdates"
+                        data-testid="action-bulk-pull-updates"
+                        :disabled="queryScoped"
+                        :title="queryScoped ? t('fanficWatch.bulkPull.queryScoped') : undefined"
+                        @click="onPullUpdates"
+                      >
+                        <Download :size="14" />
+                        <span>{{ t('components.selectionActionBar.pullUpdates') }}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator v-if="(canEditMetadata || canPullUpdates) && (canDownload || canExportGuides)" />
                       <DropdownMenuItem v-if="canDownload" data-testid="action-export-metadata" @click="emit('export-metadata')">
                         <FileSpreadsheet :size="14" />
                         <span>{{ t('components.selectionActionBar.exportMetadata') }}</span>

@@ -17,6 +17,7 @@ import BookTableProgressCell from './BookTableProgressCell.vue'
 import BookTableMetadataScoreCell from './BookTableMetadataScoreCell.vue'
 import BookTableLockableCell from './BookTableLockableCell.vue'
 import BookTableBooleanCell from './BookTableBooleanCell.vue'
+import FanficUpdateBadge from '@/features/fanfic-watch/components/FanficUpdateBadge.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { CellType } from '@/features/book/composables/tableColumnSchema'
 
@@ -130,6 +131,27 @@ const isComic = computed(() => primaryFile.value?.format != null && isComicForma
     :is-comic="isComic"
     @cover-click="emit('coverClick')"
   />
+
+  <div v-else-if="cellType === 'text' && colId === 'title'" class="flex min-w-0 w-full items-center gap-1.5">
+    <div class="min-w-0 flex-1">
+      <BookTableLockableCell :is-locked="isLocked" :has-lock-field="hasLockField" :read-only="!canEditMetadata" @toggle-lock="emit('toggleLock')">
+        <BookTableTextCell
+          :value="asString(value)"
+          :is-active="isActive"
+          :is-read-only="isReadOnly"
+          :always-show-open-link-icon="alwaysShowOpenLinkIcon"
+          :search-fn="searchFn"
+          :open-link="openLink"
+          :open-link-label="openLinkLabel"
+          @activate="emit('activate')"
+          @save="emit('save', $event)"
+          @cancel="emit('cancel')"
+          @navigate="emit('navigate', $event)"
+        />
+      </BookTableLockableCell>
+    </div>
+    <FanficUpdateBadge v-if="book.fanficUpdateAvailable" soft />
+  </div>
 
   <BookTableLockableCell
     v-else-if="cellType === 'text'"

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   clearRefreshing: vi.fn<(bookIds: number[]) => void>(),
   exportBooks: vi.fn<(bookIds: number[], includeAll?: boolean, formatGroup?: string) => Promise<void>>(),
   refreshLibraries: vi.fn<() => Promise<void>>(),
+  requestFanficPull: vi.fn<(bookId: number) => Promise<{ bookId: number }>>(),
 }))
 
 function makeSseStream(lines: string[]): { ok: true; body: { getReader: () => { read: () => Promise<{ done: boolean; value?: Uint8Array }> } } } {
@@ -89,6 +90,10 @@ vi.mock('../useBookDownload', () => ({
   }),
 }))
 
+vi.mock('@/features/fanfic-watch/lib/request-pull', () => ({
+  requestFanficPull: mocks.requestFanficPull,
+}))
+
 import { useBookBulkActions, type QuerySelectionState } from '../useBookBulkActions'
 
 function makeReadStatus(overrides: Partial<UserBookStatus> = {}): UserBookStatus {
@@ -154,7 +159,10 @@ describe('useBookBulkActions', () => {
     mocks.api.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.toastError.mockReset()
+    mocks.toastWarning.mockReset()
+    mocks.toastInfo.mockReset()
     mocks.refreshLibraries.mockReset()
+    mocks.requestFanficPull.mockReset()
   })
 
   afterEach(() => {
@@ -209,6 +217,55 @@ describe('useBookBulkActions', () => {
       updatedAt: '2026-04-24T12:00:00.000Z',
     })
     expect(books.value[2]?.readStatus).toBeNull()
+  })
+
+  describe('handleBulkPullUpdates', () => {
+    it('pulls only selected books with updates available and skips the rest', async () => {
+      mocks.requestFanficPull.mockResolvedValue({ bookId: 1 })
+      const selectedIds = ref(new Set([1, 2, 3]))
+      const books = ref([
+        makeBook({ id: 1, fanficUpdateAvailable: true }),
+        makeBook({ id: 2, fanficUpdateAvailable: false }),
+        makeBook({ id: 3, fanficUpdateAvailable: true }),
+      ])
+
+      const { handleBulkPullUpdates } = useBookBulkActions(selectedIds, vi.fn(), books)
+      await handleBulkPullUpdates()
+
+      expect(mocks.requestFanficPull).toHaveBeenCalledTimes(2)
+      expect(mocks.requestFanficPull).toHaveBeenCalledWith(1)
+      expect(mocks.requestFanficPull).toHaveBeenCalledWith(3)
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        'Pull requested for 2 books; 1 without updates skipped. Keep the BookOrbit extension available.',
+      )
+    })
+
+    it('explains when none of the selection has updates', async () => {
+      const selectedIds = ref(new Set([1, 2]))
+      const books = ref([makeBook({ id: 1 }), makeBook({ id: 2, fanficUpdateAvailable: false })])
+      const { handleBulkPullUpdates } = useBookBulkActions(selectedIds, vi.fn(), books)
+
+      await handleBulkPullUpdates()
+
+      expect(mocks.requestFanficPull).not.toHaveBeenCalled()
+      expect(mocks.toastInfo).toHaveBeenCalledWith('None of the selected books have updates available.')
+    })
+
+    it('refuses query-scoped select-all', async () => {
+      const querySelection = ref<QuerySelectionState | null>(makeQuerySelection())
+      const { handleBulkPullUpdates } = useBookBulkActions(
+        ref(new Set([1])),
+        vi.fn(),
+        ref([makeBook({ fanficUpdateAvailable: true })]),
+        undefined,
+        querySelection,
+      )
+
+      await handleBulkPullUpdates()
+
+      expect(mocks.requestFanficPull).not.toHaveBeenCalled()
+      expect(mocks.toastInfo).toHaveBeenCalledWith('Select specific books to pull updates.')
+    })
   })
 
   it('patches selected books with the new rating after a successful bulk update', async () => {

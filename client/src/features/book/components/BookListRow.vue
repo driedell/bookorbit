@@ -12,6 +12,7 @@ import {
   BookText,
   Check,
   ChevronRight,
+  Download,
   Eye,
   ExternalLink,
   FolderCog,
@@ -28,6 +29,8 @@ import {
   Trash2,
   TriangleAlert,
 } from '@lucide/vue'
+import FanficUpdateBadge from '@/features/fanfic-watch/components/FanficUpdateBadge.vue'
+import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -207,6 +210,21 @@ function openEditMetadata() {
 
 function handleRefreshMetadata() {
   void refreshWithFeedback(props.book.id)
+}
+
+const pullingUpdate = ref(false)
+
+async function handlePullUpdate() {
+  if (!props.book.fanficUpdateAvailable || pullingUpdate.value) return
+  pullingUpdate.value = true
+  try {
+    await requestFanficPull(props.book.id)
+    toast.success(t('fanficWatch.pullRequestedToast'))
+  } catch {
+    toast.error(t('fanficWatch.pullFailed'))
+  } finally {
+    pullingUpdate.value = false
+  }
 }
 
 function handleAddToCollection() {
@@ -428,18 +446,21 @@ function handleRowAuxClick(event: MouseEvent) {
 
     <!-- Main info -->
     <div class="flex flex-col min-w-0 flex-1 gap-0.5">
-      <ActivateLink
-        v-if="rowLocation"
-        :to="rowLocation"
-        class="w-fit max-w-full text-sm font-medium text-foreground truncate leading-snug hover:underline"
-        :class="isMissing ? 'opacity-60' : ''"
-        @activate="handleRowClick"
-      >
-        {{ book.title ?? '-' }}
-      </ActivateLink>
-      <span v-else class="text-sm font-medium text-foreground truncate leading-snug" :class="isMissing ? 'opacity-60' : ''">{{
-        book.title ?? '-'
-      }}</span>
+      <div class="flex min-w-0 items-center gap-1.5">
+        <ActivateLink
+          v-if="rowLocation"
+          :to="rowLocation"
+          class="w-fit max-w-full text-sm font-medium text-foreground truncate leading-snug hover:underline"
+          :class="isMissing ? 'opacity-60' : ''"
+          @activate="handleRowClick"
+        >
+          {{ book.title ?? '-' }}
+        </ActivateLink>
+        <span v-else class="text-sm font-medium text-foreground truncate leading-snug" :class="isMissing ? 'opacity-60' : ''">{{
+          book.title ?? '-'
+        }}</span>
+        <FanficUpdateBadge v-if="book.fanficUpdateAvailable && !isMissing" soft />
+      </div>
       <button v-if="authorLine" class="w-fit max-w-full text-xs text-muted-foreground truncate hover:underline" @click.stop="openAuthorBrowse">
         {{ authorLine }}
       </button>
@@ -530,6 +551,11 @@ function handleRowAuxClick(event: MouseEvent) {
           <DropdownMenuItem @click="openBookDetailsInNewTab">
             <ExternalLink class="size-4 mr-2" />
             {{ t('common.openInNewTab') }}
+          </DropdownMenuItem>
+          <DropdownMenuItem v-if="book.fanficUpdateAvailable" data-testid="book-menu-pull-update" :disabled="pullingUpdate" @click="handlePullUpdate">
+            <Loader2 v-if="pullingUpdate" class="size-4 mr-2 animate-spin" />
+            <Download v-else class="size-4 mr-2" />
+            {{ t('fanficWatch.pullUpdate') }}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuSub v-if="offersMove">

@@ -1,0 +1,17 @@
+import type { FanficWatch } from '@bookorbit/types'
+import { apiJson } from '@/lib/api-json'
+import { wakeExtensionPullUpdate } from './extension-bridge'
+
+/**
+ * Queue a Pull on the server, then quietly wake the extension (FANFIC_PULL_UPDATE).
+ * Fire-and-forget wake: progress continues via pull-progress + Details poll.
+ */
+export async function requestFanficPull(bookId: number): Promise<FanficWatch> {
+  const result = await apiJson<{ watch: FanficWatch }>(`/api/v1/books/${bookId}/fanfic-watch/pull`, { method: 'POST' }, 'fanficWatch.pullFailed')
+  wakeExtensionPullUpdate({
+    bookId,
+    linkUrl: result.watch.sourceUrl,
+    libraryId: result.watch.libraryId,
+  })
+  return result.watch
+}

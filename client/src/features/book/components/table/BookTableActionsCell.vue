@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { BookOpen, ExternalLink, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { BookOpen, Download, ExternalLink, FolderPlus, Loader2, MoreHorizontal, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
+import { toast } from 'vue-sonner'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,6 +48,7 @@ const { refreshWithFeedback, refreshing } = useRefreshMetadata()
 const refreshFeedback = useBookRefreshFeedback()
 const { isRefreshing } = useRefreshingBooks()
 const showSendDialog = ref(false)
+const pullingUpdate = ref(false)
 const anyRefreshing = computed(() => refreshing.value || isRefreshing(props.book.id))
 const { offersStoryGuide, offersReadAloud } = useBookCreateActions(() => props.book)
 /** The rule under Book Details only separates something; an account that can do nothing more gets none. */
@@ -93,6 +96,19 @@ async function handleRefresh() {
   }
   refreshFeedback.markFailed(props.book.id)
 }
+
+async function handlePullUpdate() {
+  if (!props.book.fanficUpdateAvailable || pullingUpdate.value) return
+  pullingUpdate.value = true
+  try {
+    await requestFanficPull(props.book.id)
+    toast.success(t('fanficWatch.pullRequestedToast'))
+  } catch {
+    toast.error(t('fanficWatch.pullFailed'))
+  } finally {
+    pullingUpdate.value = false
+  }
+}
 </script>
 
 <template>
@@ -111,6 +127,11 @@ async function handleRefresh() {
         <DropdownMenuItem @click="openBookDetails">
           <ExternalLink :size="13" class="mr-2" />
           {{ t('book.table.actions.bookDetails') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="book.fanficUpdateAvailable" data-testid="book-menu-pull-update" :disabled="pullingUpdate" @click="handlePullUpdate">
+          <Loader2 v-if="pullingUpdate" :size="13" class="mr-2 animate-spin" />
+          <Download v-else :size="13" class="mr-2" />
+          {{ t('fanficWatch.pullUpdate') }}
         </DropdownMenuItem>
         <DropdownMenuSeparator v-if="hasMoreActions" />
         <DropdownMenuItem v-if="hasPermission('library_edit_metadata')" @click="handleAddToCollection">
