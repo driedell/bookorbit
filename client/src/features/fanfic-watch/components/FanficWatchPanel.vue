@@ -84,8 +84,8 @@ function handleDismiss() {
 
 <template>
   <!--
-    `contents` keeps Link on the format row with EPUB. Watch + Auto-pull wrap to their own
-    row underneath; Pull/Dismiss wrap to a third left-justified row when an update is available.
+    `contents` keeps Link on the format row with EPUB. Watch and Auto-pull each get their own
+    stacked row underneath (toggle left, label right); Pull/Dismiss wrap below when available.
   -->
   <div v-if="canWatch" class="contents" data-testid="fanfic-watch-panel">
     <a
@@ -101,12 +101,12 @@ function handleDismiss() {
       <span class="truncate">{{ t('fanficWatch.linkLabel') }}</span>
     </a>
 
-    <div class="flex w-full basis-full flex-wrap items-center justify-start gap-x-4 gap-y-1.5" data-testid="fanfic-watch-toggles">
-      <div class="flex shrink-0 items-center gap-1.5">
+    <div class="flex w-full basis-full flex-col items-start gap-2" data-testid="fanfic-watch-toggles">
+      <div class="flex items-center gap-2">
         <ToggleSwitch :id="watchId" :model-value="enabled" :disabled="saving || pullUnsupported || busy" @update:model-value="handleToggleWatch" />
         <label :for="watchId" class="text-xs text-foreground">{{ t('fanficWatch.watch') }}</label>
       </div>
-      <div v-if="enabled" class="flex shrink-0 items-center gap-1.5" data-testid="fanfic-auto-pull">
+      <div v-if="enabled" class="flex items-center gap-2" data-testid="fanfic-auto-pull">
         <ToggleSwitch
           :id="autoPullId"
           :model-value="autoPull"
