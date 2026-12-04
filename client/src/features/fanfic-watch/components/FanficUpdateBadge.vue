@@ -17,14 +17,15 @@ const { t } = useI18n()
 
 const label = computed(() => (props.kind === 'downloaded' ? t('fanficWatch.badgeDownloaded') : t('fanficWatch.badge')))
 const testId = computed(() => (props.kind === 'downloaded' ? 'fanfic-downloaded-badge' : 'fanfic-new-chapters-badge'))
+/** Ready uses --info (not muted --accent) so List/Table chips read as clearly as Update. */
 const softClass = computed(() =>
   props.kind === 'downloaded'
-    ? 'text-[10px] tracking-wider px-1.5 py-0.5 bg-accent text-accent-foreground'
+    ? 'text-[10px] tracking-wider px-1.5 py-0.5 bg-info/15 text-info'
     : 'text-[10px] tracking-wider px-1.5 py-0.5 bg-primary/15 text-primary',
 )
 const solidClass = computed(() =>
   props.kind === 'downloaded'
-    ? 'text-[9px] px-1.5 py-0.5 bg-accent text-accent-foreground'
+    ? 'text-[9px] px-1.5 py-0.5 bg-info/95 text-info-foreground'
     : 'text-[9px] px-1.5 py-0.5 bg-primary/95 text-primary-foreground',
 )
 </script>

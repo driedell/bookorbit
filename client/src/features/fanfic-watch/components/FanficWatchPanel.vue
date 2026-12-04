@@ -125,7 +125,7 @@ function handleDismiss() {
     <p v-else-if="enabled && updateAvailable" class="basis-full text-xs text-primary" data-testid="fanfic-watch-update-available">
       {{ t('fanficWatch.newChapters') }}
     </p>
-    <p v-else-if="enabled && newContentUnread" class="basis-full text-xs text-accent-foreground" data-testid="fanfic-watch-downloaded-ready">
+    <p v-else-if="enabled && newContentUnread" class="basis-full text-xs text-info" data-testid="fanfic-watch-downloaded-ready">
       {{ t('fanficWatch.newContentDownloaded') }}
     </p>
 
