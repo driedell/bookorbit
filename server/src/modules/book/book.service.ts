@@ -2643,6 +2643,16 @@ export class BookService {
     return this.bookRepo.findProgress(userId, fileId);
   }
 
+  /**
+   * Web reader open loads `GET /reading-progress?fileId=…` before any relocate/save.
+   * Clear "new content downloaded" here so Ready drops on open, not only after a later PUT.
+   */
+  async clearFanficNewContentUnreadForOpenedFile(userId: number, fileId: number, user: RequestUser): Promise<void> {
+    const file = await this.verifyFileAccess(fileId, user);
+    if (!this.fanficWatchService) return;
+    await this.fanficWatchService.clearNewContentUnread(userId, file.bookId);
+  }
+
   async getBookProgress(userId: number, bookId: number, user: RequestUser) {
     await this.verifyBookAccess(bookId, user);
     const rows = await this.bookRepo.findProgressByBook(userId, bookId);
@@ -2822,7 +2832,7 @@ export class BookService {
     const previous = await this.bookRepo.findProgress(userId, fileId);
     const now = new Date();
     const text = await this.resolveTextPosition(fileId, dto, previous ?? null);
-    // Opening / reading in the web reader clears "new content downloaded" for this book.
+    // Backup clear if open GET was skipped (legacy clients / narration-only open).
     if (dto.source !== 'narration' && this.fanficWatchService) {
       await this.fanficWatchService.clearNewContentUnread(userId, file.bookId);
     }
