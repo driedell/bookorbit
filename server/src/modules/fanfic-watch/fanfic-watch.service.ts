@@ -17,7 +17,7 @@ import { NotificationService } from '../notification/notification.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { EpubService } from '../reader/epub/epub.service';
 import { GeneratedBookFileService, GeneratedFileError } from '../upload/generated-book-file.service';
-import { parseSpineIndexFromCfi, rescaleProgressPercentage } from './fanfic-cfi.utils';
+import { buildChapterStartCfi, rescaleProgressPercentage, resolveResumeSpineIndex } from './fanfic-cfi.utils';
 import { detectFanficSite, isFanficLinkField } from './fanfic-site.utils';
 import type { ReportFanficUpdateDto } from './dto/report-fanfic-update.dto';
 import type { UpsertFanficWatchDto } from './dto/upsert-fanfic-watch.dto';
@@ -368,7 +368,10 @@ export class FanficWatchService {
 
       const progressRows = await this.repo.findProgressForFile(target.id);
       const requesterProgress = progressRows.find((row) => row.userId === user.id);
-      const spineIndex = parseSpineIndexFromCfi(requesterProgress?.cfi ?? null);
+      const spineIndex = resolveResumeSpineIndex({
+        cfi: requesterProgress?.cfi,
+        chapterHref: requesterProgress?.koboLocationSource,
+      });
       const oldChapterCount = existing.baselineChapterCount;
       const newChapterCount = meta.chapterCount ?? existing.remoteChapterCount;
 
@@ -402,15 +405,26 @@ export class FanficWatchService {
         throw error;
       }
 
-      const percentageUpdates = progressRows.map((row) => ({
-        userId: row.userId,
-        percentage: rescaleProgressPercentage({
-          oldPercentage: row.percentage,
-          spineIndex: parseSpineIndexFromCfi(row.cfi),
-          oldChapterCount,
-          newChapterCount,
-        }),
-      }));
+      const percentageUpdates = progressRows.map((row) => {
+        const rowSpineIndex = resolveResumeSpineIndex({
+          cfi: row.cfi,
+          chapterHref: row.koboLocationSource,
+        });
+        const remappedCfi = rowSpineIndex != null ? buildChapterStartCfi(rowSpineIndex) : null;
+        const chapterHref =
+          rowSpineIndex != null ? `OEBPS/chapters/chapter-${String(rowSpineIndex + 1).padStart(4, '0')}.xhtml` : (row.koboLocationSource ?? null);
+        return {
+          userId: row.userId,
+          percentage: rescaleProgressPercentage({
+            oldPercentage: row.percentage,
+            spineIndex: rowSpineIndex,
+            oldChapterCount,
+            newChapterCount,
+          }),
+          cfi: remappedCfi,
+          koboLocationSource: chapterHref,
+        };
+      });
       await this.repo.clearLocatorsAndSetPercentage(replacedFileId, percentageUpdates);
 
       const now = new Date();
@@ -448,6 +462,7 @@ export class FanficWatchService {
         resume: {
           chapterIndex: spineIndex,
           percentage: requesterResume?.percentage ?? null,
+          cfi: requesterResume?.cfi ?? null,
         },
       };
     } catch (error) {
