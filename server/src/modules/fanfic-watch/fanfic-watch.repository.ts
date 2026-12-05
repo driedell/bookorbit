@@ -123,6 +123,15 @@ export class FanficWatchRepository {
     return row!;
   }
 
+  /** Shared-file replace: sync baselines/badges for every enabled watcher of the book. */
+  async updateEnabledWatchesForBook(bookId: number, values: Partial<NewFanficWatch>): Promise<FanficWatchRow[]> {
+    return this.db
+      .update(fanficWatches)
+      .set({ ...values, updatedAt: new Date() })
+      .where(and(eq(fanficWatches.bookId, bookId), eq(fanficWatches.enabled, true))!)
+      .returning();
+  }
+
   async findBookPlacement(bookId: number) {
     const [row] = await this.db
       .select({

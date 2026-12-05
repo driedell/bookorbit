@@ -163,6 +163,121 @@ describe('FanficWatchService.reportUpdate', () => {
     expect(watch.pullProgress?.updatedAt).toBeTruthy();
   });
 
+  it('clears pullRequestedAt when pull progress reports error', async () => {
+    const pullRequestedAt = new Date('2026-12-03T21:00:00.000Z');
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: false,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      pullRequestedAt,
+      updateAvailable: true,
+    });
+
+    const watch = await service.reportPullProgress(5, user, {
+      stage: 'error',
+      detail: 'AO3 timeout',
+    });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        pullRequestedAt: null,
+        pullProgressStage: null,
+      }),
+    );
+    expect(watch.pullRequestedAt).toBeNull();
+    expect(watch.pullProgress).toBeNull();
+  });
+
+  it('does not treat recovery from a poisoned remote undercount as an advance', async () => {
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: false,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      baselineChapterCount: 25,
+      baselineUpdatedAt: null,
+      baselineWordCount: null,
+      remoteChapterCount: 8,
+      dismissedRemoteChapterCount: null,
+      updateAvailable: false,
+    });
+
+    const watch = await service.reportUpdate(5, user, {
+      chapterCount: 25,
+      site: 'ao3',
+    });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        remoteChapterCount: 25,
+      }),
+    );
+    expect(repo.update.mock.calls[0]![1]).not.toHaveProperty('updateAvailable');
+    expect(watch.updateAvailable).toBe(false);
+    expect(notifications.notify).not.toHaveBeenCalled();
+  });
+
+  it('keeps dismiss quiet for word/date-only reports until chapters rise', async () => {
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: false,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      baselineChapterCount: 20,
+      baselineUpdatedAt: new Date('2026-11-01T00:00:00.000Z'),
+      baselineWordCount: 1000,
+      remoteChapterCount: 25,
+      dismissedRemoteChapterCount: 25,
+      updateAvailable: false,
+      updateAvailableAt: null,
+      pullRequestedAt: null,
+    });
+
+    await service.reportUpdate(5, user, {
+      updatedAt: '2026-12-04T00:00:00.000Z',
+      wordCount: 1200,
+      site: 'ao3',
+    });
+
+    expect(repo.update.mock.calls[0]![1]).not.toHaveProperty('updateAvailable');
+    expect(notifications.notify).not.toHaveBeenCalled();
+
+    await service.reportUpdate(5, user, {
+      chapterCount: 25,
+      updatedAt: '2026-12-04T00:00:00.000Z',
+      site: 'ao3',
+    });
+
+    expect(repo.update.mock.calls[1]![1]).not.toHaveProperty('updateAvailable');
+    expect(notifications.notify).not.toHaveBeenCalled();
+
+    await service.reportUpdate(5, user, {
+      chapterCount: 26,
+      site: 'ao3',
+    });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        updateAvailable: true,
+        remoteChapterCount: 26,
+      }),
+    );
+    expect(notifications.notify).toHaveBeenCalled();
+  });
+
   it('flags updateAvailable even when client sends unchanged=true after a lower baseline', async () => {
     repo.findByUserAndBook.mockResolvedValue({
       id: 5,
@@ -366,5 +481,106 @@ describe('FanficWatchService.upsert baselines', () => {
     });
 
     await expect(service.upsert(5, { id: 1 } as any, { enabled: true })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('FanficWatchService.replaceEpub shared watchers', () => {
+  const user = { id: 1, isSuperuser: true, permissions: [] } as any;
+
+  it('fans out baseline and badge updates to every enabled watcher', async () => {
+    const requesterWatch = {
+      id: 10,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: false,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      baselineChapterCount: 20,
+      baselineUpdatedAt: null,
+      baselineWordCount: null,
+      remoteChapterCount: 25,
+      remoteUpdatedAt: null,
+      remoteWordCount: null,
+      updateAvailable: true,
+      updateAvailableAt: new Date('2026-12-03T00:00:00.000Z'),
+      newContentUnread: false,
+      contentDownloadedAt: null,
+      dismissedRemoteChapterCount: null,
+      lastCheckedAt: null,
+      pullRequestedAt: new Date('2026-12-03T21:00:00.000Z'),
+      lastPulledAt: null,
+      pullProgressStage: 'upload',
+      pullProgressDetail: null,
+      pullProgressPercent: null,
+      pullProgressCurrent: null,
+      pullProgressTotal: null,
+      pullProgressMode: null,
+      pullProgressAt: null,
+      createdAt: new Date('2026-12-03T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-03T00:00:00.000Z'),
+    };
+    const otherWatch = { ...requesterWatch, id: 11, userId: 2, pullRequestedAt: null, pullProgressStage: null };
+
+    const repo = {
+      findByUserAndBook: vi.fn().mockResolvedValue(requesterWatch),
+      findEpubFile: vi.fn().mockResolvedValue({ id: 99, absolutePath: '/books/flirt.epub', format: 'epub', role: 'primary' }),
+      findProgressForFile: vi.fn().mockResolvedValue([]),
+      clearLocatorsAndSetPercentage: vi.fn().mockResolvedValue(undefined),
+      updateEnabledWatchesForBook: vi.fn().mockImplementation((_bookId: number, values: Record<string, unknown>) =>
+        Promise.resolve([
+          { ...requesterWatch, ...values, userId: 1, id: 10 },
+          { ...otherWatch, ...values, userId: 2, id: 11 },
+        ]),
+      ),
+      update: vi.fn(),
+    };
+    const bookChanges = { notify: vi.fn() };
+    const generatedFiles = {
+      replaceFile: vi.fn().mockResolvedValue({ fileId: 99 }),
+    };
+    const appSettings = { getMaxUploadSizeMb: vi.fn().mockResolvedValue(100) };
+    const moduleRef = { get: vi.fn().mockReturnValue({ invalidateCache: vi.fn() }) };
+
+    const { Readable } = await import('node:stream');
+    const service = new FanficWatchService(
+      repo as any,
+      {} as any,
+      {} as any,
+      { notify: vi.fn() } as any,
+      generatedFiles as any,
+      appSettings as any,
+      moduleRef as any,
+      bookChanges as any,
+    );
+    vi.spyOn(service as any, 'requireBook').mockResolvedValue({
+      bookId: 5,
+      libraryId: 1,
+      organizationMode: 'book_per_folder',
+      primaryFileId: 99,
+      readOnly: false,
+      title: 'Flirt',
+    });
+
+    const result = await service.replaceEpub(5, user, 'flirt.epub', Readable.from(Buffer.from('PK')), {
+      chapterCount: 25,
+      wordCount: 2000,
+      site: 'ao3',
+    });
+
+    expect(repo.updateEnabledWatchesForBook).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        updateAvailable: false,
+        newContentUnread: true,
+        baselineChapterCount: 25,
+        remoteChapterCount: 25,
+        pullRequestedAt: null,
+      }),
+    );
+    expect(bookChanges.notify).toHaveBeenCalledWith({ userId: 1 });
+    expect(bookChanges.notify).toHaveBeenCalledWith({ userId: 2 });
+    expect(result.watch.updateAvailable).toBe(false);
+    expect(result.watch.newContentUnread).toBe(true);
   });
 });

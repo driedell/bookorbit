@@ -157,7 +157,7 @@ function handleDismiss() {
       <button
         type="button"
         class="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs hover:bg-muted disabled:opacity-50"
-        :disabled="dismissing || busy"
+        :disabled="dismissing"
         data-testid="fanfic-dismiss-update"
         @click="handleDismiss"
       >
