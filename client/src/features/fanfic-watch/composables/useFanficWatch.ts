@@ -286,7 +286,8 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
   }
 
   async function dismissUpdate(): Promise<FanficWatch> {
-    if (!updateAvailable.value || dismissing.value) {
+    // Allow dismiss while Pull is stuck/pending so the UI can recover without an extension error POST.
+    if ((!updateAvailable.value && !pullPending.value) || dismissing.value) {
       throw new Error('Dismiss unavailable')
     }
     dismissing.value = true

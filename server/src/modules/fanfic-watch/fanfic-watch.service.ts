@@ -234,8 +234,7 @@ export class FanficWatchService {
         return this.toWatch(row, placement);
       }
 
-      const dismissed =
-        existing.dismissedRemoteChapterCount != null && dto.chapterCount != null && dto.chapterCount <= existing.dismissedRemoteChapterCount;
+      const dismissed = this.isDismissed(existing, dto);
 
       const shouldNotify = !dismissed && !existing.updateAvailable;
       const shouldAutoQueuePull =
@@ -349,8 +348,17 @@ export class FanficWatchService {
       throw new BadRequestException('No pull is in progress for this book.');
     }
     const now = new Date();
+    const stage = dto.stage.trim();
+    // Failed pulls must release pullRequestedAt so the UI is not stuck in Pulling forever.
+    if (stage.toLowerCase() === 'error') {
+      const row = await this.repo.update(existing.id, {
+        pullRequestedAt: null,
+        ...this.clearedPullProgress(),
+      });
+      return this.toWatch(row, placement);
+    }
     const row = await this.repo.update(existing.id, {
-      pullProgressStage: dto.stage,
+      pullProgressStage: stage,
       pullProgressDetail: dto.detail?.trim() ? dto.detail.trim().slice(0, 500) : null,
       pullProgressPercent: dto.percent ?? null,
       pullProgressCurrent: dto.current ?? null,
@@ -369,10 +377,11 @@ export class FanficWatchService {
       updateAvailable: false,
       updateAvailableAt: null,
       pullRequestedAt: null,
-      dismissedRemoteChapterCount: existing.remoteChapterCount ?? existing.dismissedRemoteChapterCount,
+      // Prefer remote, then baseline, so word/date-only reports cannot reopen until chapters rise.
+      dismissedRemoteChapterCount: existing.remoteChapterCount ?? existing.baselineChapterCount ?? existing.dismissedRemoteChapterCount,
       ...this.clearedPullProgress(),
     });
-    if (existing.updateAvailable) {
+    if (existing.updateAvailable || existing.pullRequestedAt) {
       this.bookChanges?.notify({ userId: user.id });
     }
     return this.toWatch(row, placement);
@@ -486,7 +495,7 @@ export class FanficWatchService {
       await this.repo.clearLocatorsAndSetPercentage(replacedFileId, percentageUpdates);
 
       const now = new Date();
-      const row = await this.repo.update(existing.id, {
+      const watchPatch: Partial<NewFanficWatch> = {
         updateAvailable: false,
         updateAvailableAt: null,
         // Successful replace: clear Update available, mark downloaded content as unread until Read.
@@ -509,14 +518,25 @@ export class FanficWatchService {
         remoteUpdatedAt: meta.updatedAt !== undefined ? (meta.updatedAt ? new Date(meta.updatedAt) : null) : existing.remoteUpdatedAt,
         remoteWordCount: meta.wordCount ?? existing.remoteWordCount,
         ...(meta.site ? { site: meta.site } : {}),
-      });
+      };
+      // Shared EPUB: every enabled watcher must leave Update and enter Ready together.
+      const updatedWatches = await this.repo.updateEnabledWatchesForBook(bookId, watchPatch);
+      const row = updatedWatches.find((watchRow) => watchRow.userId === user.id) ?? (await this.repo.update(existing.id, watchPatch));
 
-      const requesterResume = percentageUpdates.find((row) => row.userId === user.id);
+      const requesterResume = percentageUpdates.find((progressRow) => progressRow.userId === user.id);
       const watch = this.toWatch(row, placement);
       // Replace flips Update → Ready; library badges should refresh without a browser reload.
-      this.bookChanges?.notify({ userId: user.id });
+      const notifiedUsers = new Set<number>();
+      for (const watchRow of updatedWatches) {
+        if (notifiedUsers.has(watchRow.userId)) continue;
+        notifiedUsers.add(watchRow.userId);
+        this.bookChanges?.notify({ userId: watchRow.userId });
+      }
+      if (!notifiedUsers.has(user.id)) {
+        this.bookChanges?.notify({ userId: user.id });
+      }
       this.logger.log(
-        `[${event}] [end] bookId=${bookId} fileId=${replacedFileId} chapterIndex=${spineIndex ?? 'null'} durationMs=${Date.now() - startedAt} - fanfic epub replace completed`,
+        `[${event}] [end] bookId=${bookId} fileId=${replacedFileId} chapterIndex=${spineIndex ?? 'null'} watchersUpdated=${updatedWatches.length} durationMs=${Date.now() - startedAt} - fanfic epub replace completed`,
       );
       return {
         bookId,
@@ -566,8 +586,8 @@ export class FanficWatchService {
   private didAdvance(existing: FanficWatchRow, dto: ReportFanficUpdateDto): boolean {
     if (dto.chapterCount != null) {
       const baseline = existing.baselineChapterCount ?? 0;
+      // Baseline-only: never treat recovery from a temporary remote undercount as an advance.
       if (dto.chapterCount > baseline) return true;
-      if (existing.remoteChapterCount != null && dto.chapterCount > existing.remoteChapterCount) return true;
     }
     if (dto.wordCount != null) {
       const baseline = existing.baselineWordCount ?? 0;
@@ -581,6 +601,16 @@ export class FanficWatchService {
       }
     }
     return false;
+  }
+
+  /**
+   * After Dismiss, stay quiet until remote chapter count exceeds the dismissed watermark.
+   * Missing chapterCount (word/date-only bumps) must not reopen Update.
+   */
+  private isDismissed(existing: FanficWatchRow, dto: ReportFanficUpdateDto): boolean {
+    if (existing.dismissedRemoteChapterCount == null) return false;
+    if (dto.chapterCount == null) return true;
+    return dto.chapterCount <= existing.dismissedRemoteChapterCount;
   }
 
   private buildUpdateMessage(dto: ReportFanficUpdateDto): string | undefined {
