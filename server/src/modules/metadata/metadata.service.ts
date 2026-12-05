@@ -1101,6 +1101,10 @@ export class MetadataService {
   }
 
   private async persistAudioMetadata(bookId: number, data: ParsedBookData, preserveAbsentRelations = false): Promise<void> {
+    // Only write series when the file named one. A missing series must not clear values a client
+    // already set (extension metadata PATCH can race async upload extract).
+    const audioSeriesName = normalizeMetadataText(data.seriesName);
+    const audioSeriesFromFile = audioSeriesName ? { seriesName: audioSeriesName, seriesIndex: data.seriesIndex ?? null } : {};
     const { dto: filtered } = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, {
       title: data.title,
       subtitle: data.subtitle,
@@ -1109,8 +1113,7 @@ export class MetadataService {
       publishedDate: data.publishedDate,
       publishedYear: data.publishedYear,
       language: data.language,
-      seriesName: normalizeMetadataText(data.seriesName),
-      seriesIndex: data.seriesIndex,
+      ...audioSeriesFromFile,
       authors: preserveAbsentRelations && !data.authors.length ? undefined : data.authors.map((author) => author.name),
       genres: preserveAbsentRelations && !data.genres.length ? undefined : data.genres,
       audibleId: boundProviderId('audibleId', data.audibleId),
@@ -1195,6 +1198,10 @@ export class MetadataService {
   }
 
   private async persistBookMetadata(bookId: number, data: ParsedBookData, format: string, preserveAbsentRelations = false): Promise<void> {
+    // Only write series when the file named one. A missing series must not clear values a client
+    // already set (extension metadata PATCH can race async upload extract).
+    const bookSeriesName = normalizeMetadataText(data.seriesName);
+    const bookSeriesFromFile = bookSeriesName ? { seriesName: bookSeriesName, seriesIndex: data.seriesIndex ?? null } : {};
     const { dto: filtered } = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, {
       title: data.title,
       subtitle: data.subtitle,
@@ -1205,8 +1212,7 @@ export class MetadataService {
       publishedDate: data.publishedDate,
       publishedYear: data.publishedYear,
       language: data.language,
-      seriesName: normalizeMetadataText(data.seriesName),
-      seriesIndex: data.seriesIndex,
+      ...bookSeriesFromFile,
       authors: preserveAbsentRelations && !data.authors.length ? undefined : data.authors.map((author) => author.name),
       genres: preserveAbsentRelations && !data.genres.length ? undefined : data.genres,
       tags: data.tags,
