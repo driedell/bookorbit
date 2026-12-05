@@ -1,6 +1,6 @@
 {
-  "id": "fa7d4662-873f-4dc3-b833-294779073fe1",
-  "prevId": "8a17c2f2-95fd-4fc9-a99b-6c0ca7de870c",
+  "id": "8a17c2f2-95fd-4fc9-a99b-6c0ca7de870c",
+  "prevId": "4a9ee69a-5f7c-4dec-a3d3-ca5718598364",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18974,19 +18974,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "new_content_unread": {
-          "name": "new_content_unread",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "content_downloaded_at": {
-          "name": "content_downloaded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "dismissed_remote_chapter_count": {
           "name": "dismissed_remote_chapter_count",
           "type": "integer",
@@ -19101,27 +19088,6 @@
             },
             {
               "expression": "update_available",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fanfic_watches_user_new_content_idx": {
-          "name": "fanfic_watches_user_new_content_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "new_content_unread",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

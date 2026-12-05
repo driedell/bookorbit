@@ -1,6 +1,6 @@
 {
-  "id": "8a17c2f2-95fd-4fc9-a99b-6c0ca7de870c",
-  "prevId": "4a9ee69a-5f7c-4dec-a3d3-ca5718598364",
+  "id": "4a9ee69a-5f7c-4dec-a3d3-ca5718598364",
+  "prevId": "07342400-258b-49ec-a080-6c2361e97cab",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18904,13 +18904,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "auto_pull": {
-          "name": "auto_pull",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "source_url": {
           "name": "source_url",
