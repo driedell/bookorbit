@@ -1091,6 +1091,38 @@ describe('MetadataService', () => {
     expect(replaceAuthorsSpy).toHaveBeenCalledWith(55, [{ name: 'Sidecar Author', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
   });
 
+  it('extractAndSave does not clear series when the file has no series metadata', async () => {
+    const { db, updateSet } = makeDb();
+    const filter = vi.fn().mockImplementation((_bookId: number, dto: unknown) => Promise.resolve({ dto, skippedFields: [] }));
+    const service = makeService(db, undefined, {
+      bookMetadataLockService: { isFieldLocked: vi.fn(), filterAutomatedBookUpdate: filter },
+    });
+    vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({
+      title: 'File Title',
+      authors: [],
+      genres: [],
+      cover: null,
+      seriesName: null,
+      seriesIndex: null,
+    });
+
+    await service.extractAndSave(61, '/books/file.epub', 'epub');
+
+    expect(filter).toHaveBeenCalledWith(
+      61,
+      expect.not.objectContaining({
+        seriesName: expect.anything(),
+        seriesIndex: expect.anything(),
+      }),
+    );
+    expect(updateSet).toHaveBeenCalledWith(
+      expect.not.objectContaining({
+        seriesName: expect.anything(),
+        seriesIndex: expect.anything(),
+      }),
+    );
+  });
+
   it('refreshCoverForBook returns false and avoids db writes when extractor reports no cover', async () => {
     const { db } = makeDb();
     const service = makeService(db);
