@@ -24,6 +24,7 @@ A self-hosted library and reading platform for ebooks, PDFs, audiobooks, and com
 
 <p align="center">
   <a href="#what-is-bookorbit">Overview</a> &bull;
+  <a href="#this-fork">This fork</a> &bull;
   <a href="#live-demo">Live Demo</a> &bull;
   <a href="#bookorbit-for-iphone-and-apple-watch">iOS &amp; Apple Watch</a> &bull;
   <a href="#features">Features</a> &bull;
@@ -46,6 +47,36 @@ A self-hosted library and reading platform for ebooks, PDFs, audiobooks, and com
 Around that core sit read-along books built from an ebook and its audiobook, book requests that download and file new titles for you, a spoiler-free AI reading companion, 12 metadata providers, reading statistics and achievements, OPDS and Send-to-Kindle delivery, multi-user accounts with OIDC/SSO, and automatic sync out to Hardcover, Readwise, and StoryGraph. All of it runs on infrastructure you control.
 
 [![Visit Website](https://img.shields.io/badge/Visit%20Website-bookorbit.app-4169E1?style=for-the-badge&logo=googlechrome&logoColor=white)](https://bookorbit.app)
+
+<a id="this-fork"></a>
+
+## This fork (`feat/fanfic-watches`)
+
+Personal fork work on top of upstream BookOrbit. **Not merged into [bookorbit/bookorbit](https://github.com/bookorbit/bookorbit) `main`.** Branch: [`feat/fanfic-watches`](https://github.com/driedell/bookorbit/tree/feat/fanfic-watches) on [`driedell/bookorbit`](https://github.com/driedell/bookorbit). Pair with the companion Chrome extension ([`driedell/bookorbit-chrome-extension`](https://github.com/driedell/bookorbit-chrome-extension)).
+
+### Fanfic watches and updates
+
+For books with a custom **Link** URL to AO3, FanFiction.net, or Wattpad (library must use `book_per_folder`):
+
+- **Watch for updates** on the book Details format row (default-on from extension Send)
+- Extension light checks (scheduled or Check now) report chapter / updated / word-count baselines via `POST /api/v1/books/:id/fanfic-watch/report-update`
+- Inbox notifications (`fanfic_new_chapters`) and library **Update** / **Ready** badges, with live badge refresh
+- **Pull update** wakes the extension (or drains `pendingPull`), full-scrapes, and replaces the EPUB **in place** (same `book_files.id`, chapter-relative resume where possible)
+- Optional **Automatically pull updates** when a check finds new content
+- Pull progress on Details (chapter-by-chapter busy state)
+- Dismiss without pulling; baselines seed on first check
+
+### Custom metadata list fields
+
+- New custom field type **`list`**: multi-value chips stored as JSON string arrays (`value_json`)
+- Library filters: `includesAny` / `includesAll` / `excludesAll` (plus empty / not empty)
+- Intended for fanfic facets such as Warnings, Rating, Relationships, Characters, and Categories (extension Ensure / Send writes `string[]` when those fields are list-typed)
+
+### Series from extension Send
+
+- File metadata extract no longer clears series when the EPUB has no series tags, so a post-upload metadata PATCH (series name + index from an AO3 series Send) is not wiped by async upload extract
+
+Diff vs upstream: `git diff origin/main...feat/fanfic-watches`
 
 <a id="live-demo"></a>
 
@@ -134,7 +165,7 @@ Take your library anywhere with the official native BookOrbit app. Read ebooks, 
 
 - **See which volumes you are missing**: Every series shows what you have read, what you own and the gaps in between.
 - **Find any book in seconds**: Sort on any field with a second level, filter on anything, open a page for every genre and tag, switch to a sortable table, or press Command-K to search from anywhere.
-- **Track what matters to you**: Add your own fields, such as a date, a number, a link or a yes/no, then sort and filter by them; their values are saved into EPUB, PDF and CBZ files.
+- **Track what matters to you**: Add your own fields, such as a date, a number, a link, a yes/no, or (on this fork) a multi-value list of chips, then sort and filter by them; their values are saved into EPUB, PDF and CBZ files.
 
 **On your devices**
 
