@@ -19,9 +19,9 @@ export {
  * Fail fast on 429 / hang instead of multi-retry cooldown (library check must stay snappy).
  */
 export const LIGHT_META_FETCH_TIMEOUT_MS = 5_000;
-/** One attempt by default; optional second only for non-429 blips. */
-export const LIGHT_META_FETCH_ATTEMPTS = 2;
-/** Cap backoff; 429 retries are skipped entirely for light-meta. */
+/** Single attempt: 429/timeouts must not stack into multi-second cooldowns. */
+export const LIGHT_META_FETCH_ATTEMPTS = 1;
+/** Cap backoff if attempts are raised later; 429 retries stay disabled for light-meta. */
 export const LIGHT_META_MAX_WAIT_MS = 200;
 /** Gap between library light-check books (sequential politeness). */
 export const LIGHT_META_LIBRARY_GAP_MS = 100;
