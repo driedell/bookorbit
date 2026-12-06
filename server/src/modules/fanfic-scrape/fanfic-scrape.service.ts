@@ -77,15 +77,14 @@ export class FanficScrapeService {
             percent: percent ?? null,
             current: current ?? null,
             total: total ?? null,
-            mode: 'server',
           })
           .catch(() => undefined);
       });
 
-      await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'epub', detail: 'Building EPUB…', percent: 90, mode: 'server' });
+      await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'epub', detail: 'Building EPUB…', percent: 90 });
       const epub = await buildEpub(snapshot);
 
-      await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'upload', detail: 'Replacing library file…', percent: 95, mode: 'server' });
+      await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'upload', detail: 'Replacing library file…', percent: 95 });
       const tempDir = await mkdtemp(join(tmpdir(), 'bookorbit-fanfic-pull-'));
       try {
         const path = join(tempDir, epub.filename);

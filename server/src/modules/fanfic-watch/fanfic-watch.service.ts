@@ -324,7 +324,8 @@ export class FanficWatchService {
       pullProgressPercent: null,
       pullProgressCurrent: null,
       pullProgressTotal: null,
-      pullProgressMode: 'server',
+      // DB check allows null | offscreen | tab only (Nest Pull uses null until a migration adds 'server').
+      pullProgressMode: null,
       pullProgressAt: now,
     });
     const watch = this.toWatch(row, placement);

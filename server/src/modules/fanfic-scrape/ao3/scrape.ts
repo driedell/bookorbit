@@ -11,8 +11,10 @@ import {
   extractDocumentChapterSummary,
   extractWorkPrefaceSummaryText,
   parseFullWorkChapters,
+  selectChapterBlocks,
   textContent,
 } from './chapter-dom';
+import { withAo3FetchParams } from './fetch-url';
 import { scrapeAo3SeriesFull, seriesIdFromPath, type Ao3SeriesSnapshot } from './series';
 
 function metaDd(doc: Document, groupClass: string): Element | null {
@@ -145,10 +147,28 @@ function canonicalWorkUrl(workId: string): string {
   return `https://archiveofourown.org/works/${workId}`;
 }
 
+/** Posted chapter total from Stats `dd.chapters` (`17/?` or `5/5`). */
+export function parseChaptersStat(doc: Document): { current?: number; total?: number } {
+  const chaptersDd =
+    doc.querySelector('dl.stats dd.chapters') ||
+    doc.querySelector('dd.stats dl.stats dd.chapters') ||
+    doc.querySelector('.work.meta dd.chapters') ||
+    doc.querySelector('dd.chapters');
+  const raw = textContent(chaptersDd).replace(/,/g, '');
+  const m = raw.match(/(\d+)\s*\/\s*(\d+|\?)/);
+  if (!m) return {};
+  const current = Number(m[1]);
+  const total = m[2] === '?' ? undefined : Number(m[2]);
+  return {
+    current: Number.isFinite(current) ? current : undefined,
+    total: typeof total === 'number' && Number.isFinite(total) ? total : undefined,
+  };
+}
+
 function discoverChapters(doc: Document, workId: string): WorkChapter[] {
   const select = doc.querySelector<HTMLSelectElement>('#selected_id, #chapter_index select');
   if (select && select.options.length > 0) {
-    return Array.from(select.options)
+    const fromSelect = Array.from(select.options)
       .filter((opt) => opt.value)
       .map((opt, i) => {
         const value = opt.value;
@@ -161,6 +181,7 @@ function discoverChapters(doc: Document, workId: string): WorkChapter[] {
         const title = label.replace(/^\d+\.\s*/, '');
         return { index: i + 1, title, url };
       });
+    if (fromSelect.length > 0) return fromSelect;
   }
 
   const chapterLinks = Array.from(doc.querySelectorAll<HTMLAnchorElement>('ol.chapter.index a, #chapter_index a'));
@@ -170,6 +191,21 @@ function discoverChapters(doc: Document, workId: string): WorkChapter[] {
       title: textContent(a) || `Chapter ${i + 1}`,
       url: a.href,
     }));
+  }
+
+  // view_full_work pages often omit the chapter <select>; use chapter blocks instead.
+  const blocks = selectChapterBlocks(doc);
+  if (blocks.length > 1) {
+    return blocks.map((block, i) => {
+      const id = block.getAttribute('id') || '';
+      const numMatch = id.match(/chapter-(\d+)/i);
+      const index = numMatch ? Number(numMatch[1]) : i + 1;
+      return {
+        index,
+        title: extractChapterTitle(block, `Chapter ${index}`),
+        url: canonicalWorkUrl(workId),
+      };
+    });
   }
 
   return [
@@ -249,7 +285,7 @@ export function scrapeWorkMetadataFromDocument(doc: Document, pageUrl: string): 
 async function ensureWorkLevelSummary(snapshot: WorkSnapshot): Promise<void> {
   if (snapshot.summary.trim()) return;
   try {
-    const workDoc = await fetchDocument(snapshot.sourceUrl);
+    const workDoc = await fetchDocument(withAo3FetchParams(snapshot.sourceUrl));
     const summary = extractWorkPrefaceSummaryText(workDoc);
     if (summary) snapshot.summary = summary;
   } catch {
@@ -305,45 +341,63 @@ export async function scrapeWorkWithChaptersFromDocument(
 ): Promise<WorkSnapshot> {
   const snapshot = scrapeWorkMetadataFromDocument(doc, pageUrl);
   const live = liveDoc ?? null;
+  const stats = parseChaptersStat(doc);
+  const expectedFromStats = stats.current && stats.current > 1 ? stats.current : undefined;
 
-  if (snapshot.chapters.length > 1) {
-    try {
-      const expected = snapshot.chapters.length;
-      // Caller may already have fetched ?view_full_work=true - reuse that DOM when possible.
-      const alreadyFull = /(?:\?|&)view_full_work=true(?:&|$)/.test(pageUrl);
-      let fullDoc = alreadyFull ? doc : null;
-      if (!fullDoc) {
-        onProgress?.('Fetching full work…', 5, 0, expected);
-        const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
-        fullDoc = await fetchDocument(fullUrl);
-      } else {
-        onProgress?.('Parsing full work…', 5, 0, expected);
-      }
-      // Full-work HTML includes the work preface even when we opened a later chapter.
-      if (!snapshot.summary.trim()) {
-        snapshot.summary = extractWorkPrefaceSummaryText(fullDoc);
-      }
-      if (typeof snapshot.complete !== 'boolean') {
-        const fromFull = parseComplete(fullDoc);
-        if (typeof fromFull === 'boolean') snapshot.complete = fromFull;
-      }
-      const parsed = parseFullWorkChapters(fullDoc);
-      const withBodies = parsed.filter((c) => c.html.trim());
-      if (withBodies.length >= snapshot.chapters.length) {
-        assignFullWorkChapters(snapshot, withBodies, onProgress);
-        await ensureWorkLevelSummary(snapshot);
-        onProgress?.('Chapters loaded from full work', 100, snapshot.chapters.length, snapshot.chapters.length);
-        return snapshot;
-      }
-      if (withBodies.length > 0 && withBodies.length === parsed.length) {
-        assignFullWorkChapters(snapshot, withBodies, onProgress);
-        await ensureWorkLevelSummary(snapshot);
-        onProgress?.('Chapters loaded from full work', 100, snapshot.chapters.length, snapshot.chapters.length);
-        return snapshot;
-      }
-    } catch {
-      // Fall through to per-chapter fetch
+  // Always try full-work parse. view_full_work pages often have no chapter <select>, so
+  // discoverChapters alone can under-count as 1 even when 17 chapter blocks are in the DOM.
+  try {
+    const alreadyFull = /(?:\?|&)view_full_work=true(?:&|$)/i.test(pageUrl) || selectChapterBlocks(doc).length > 1;
+    let fullDoc = alreadyFull ? doc : null;
+    const expectedHint = Math.max(snapshot.chapters.length, expectedFromStats ?? 0, selectChapterBlocks(doc).length);
+    if (!fullDoc) {
+      onProgress?.('Fetching full work…', 5, 0, expectedHint || undefined);
+      const fullUrl = withAo3FetchParams(snapshot.sourceUrl, { viewFullWork: true });
+      fullDoc = await fetchDocument(fullUrl);
+    } else {
+      onProgress?.('Parsing full work…', 5, 0, expectedHint || undefined);
     }
+
+    if (!snapshot.summary.trim()) {
+      snapshot.summary = extractWorkPrefaceSummaryText(fullDoc);
+    }
+    if (typeof snapshot.complete !== 'boolean') {
+      const fromFull = parseComplete(fullDoc);
+      if (typeof fromFull === 'boolean') snapshot.complete = fromFull;
+    }
+
+    // Refresh chapter list from the full-work DOM (select / blocks / stats).
+    const refreshed = discoverChapters(fullDoc, snapshot.externalId);
+    if (refreshed.length > snapshot.chapters.length) {
+      snapshot.chapters = refreshed;
+    }
+
+    const parsed = parseFullWorkChapters(fullDoc);
+    const withBodies = parsed.filter((c) => c.html.trim());
+    const expected = Math.max(snapshot.chapters.length, expectedFromStats ?? 0, parseChaptersStat(fullDoc).current ?? 0, withBodies.length);
+
+    // Accept full-work HTML when it covers every expected chapter (or all discovered bodies).
+    if (withBodies.length >= 2 && withBodies.length >= expected) {
+      assignFullWorkChapters(snapshot, withBodies, onProgress);
+      await ensureWorkLevelSummary(snapshot);
+      onProgress?.('Chapters loaded from full work', 100, snapshot.chapters.length, snapshot.chapters.length);
+      return snapshot;
+    }
+    if (withBodies.length >= 2 && withBodies.length === parsed.length && withBodies.length >= snapshot.chapters.length) {
+      assignFullWorkChapters(snapshot, withBodies, onProgress);
+      await ensureWorkLevelSummary(snapshot);
+      onProgress?.('Chapters loaded from full work', 100, snapshot.chapters.length, snapshot.chapters.length);
+      return snapshot;
+    }
+    // Single-chapter works: one body is enough.
+    if (expected <= 1 && withBodies.length === 1) {
+      assignFullWorkChapters(snapshot, withBodies, onProgress);
+      await ensureWorkLevelSummary(snapshot);
+      onProgress?.('Chapters loaded from full work', 100, 1, 1);
+      return snapshot;
+    }
+  } catch {
+    // Fall through to per-chapter fetch
   }
 
   await ensureWorkLevelSummary(snapshot);
@@ -357,12 +411,12 @@ export async function scrapeWorkWithChaptersFromDocument(
     onProgress?.(chapterProgressDetail(current, total), percent, current, total);
 
     if (live) {
-      const pathMatch = pageUrl.match(/\/chapters\/(\d+)/) || location.pathname.match(/\/chapters\/(\d+)/);
+      const pathMatch = pageUrl.match(/\/chapters\/(\d+)/);
       const chapterIdFromUrl = ch.url.match(/\/chapters\/(\d+)/)?.[1];
       const onThisChapter =
         snapshot.chapters.length === 1 ||
         (pathMatch && chapterIdFromUrl && pathMatch[1] === chapterIdFromUrl) ||
-        (i === 0 && /\/works\/\d+\/?$/.test(new URL(pageUrl, location.origin).pathname) && !pageUrl.includes('/chapters/'));
+        (i === 0 && /\/works\/\d+\/?$/.test(new URL(pageUrl).pathname) && !pageUrl.includes('/chapters/'));
 
       if (onThisChapter) {
         const html = extractDocumentChapterBody(live);
@@ -383,7 +437,7 @@ export async function scrapeWorkWithChaptersFromDocument(
       }
     }
 
-    const chapterDoc = await fetchDocument(ch.url);
+    const chapterDoc = await fetchDocument(withAo3FetchParams(ch.url));
     filled.push(extractChapterFromDoc(chapterDoc, ch.title, ch.index, ch.url));
     if (i < snapshot.chapters.length - 1) {
       await new Promise((r) => setTimeout(r, 250));

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import { withAo3FetchParams } from './ao3/fetch-url';
 import { scrapeWorkWithChaptersFromDocument } from './ao3/scrape';
 import { scrapeFfnWorkFromUrl } from './ffn/server-scrape';
 import { SUPPORTED_FANFIC_SITES_HELP } from './metadata/desired-fields';
@@ -45,7 +46,7 @@ export class FanficSiteAdapterService {
       if (source === 'wattpad') {
         meta = await this.wattpadLightMeta(url);
       } else if (source === 'ao3') {
-        const doc = await this.fetchDocumentPolite(fetchUrl);
+        const doc = await this.fetchDocumentPolite(withAo3FetchParams(fetchUrl));
         meta = lightMetaFromAo3Document(doc, fetchUrl);
       } else {
         const doc = await this.fetchDocumentPolite(fetchUrl);
@@ -72,8 +73,8 @@ export class FanficSiteAdapterService {
       let snapshot: WorkSnapshot;
       if (source === 'ao3') {
         onProgress?.('Fetching work page…', 2);
-        // Prefer full-work view up front so chapter URLs do not need a second round-trip.
-        const fullUrl = `${fetchUrl}${fetchUrl.includes('?') ? '&' : '?'}view_full_work=true`;
+        // view_adult is required without browser cookies; view_full_work loads every chapter body.
+        const fullUrl = withAo3FetchParams(fetchUrl, { viewFullWork: true });
         const doc = await this.fetchDocumentPolite(fullUrl, onProgress);
         snapshot = await scrapeWorkWithChaptersFromDocument(doc, fullUrl, onProgress, null);
       } else if (source === 'ffn') {
