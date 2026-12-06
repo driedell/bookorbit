@@ -14,12 +14,17 @@ export {
   parseRetryAfterMs,
 };
 
-/** Per-request abort for light-meta HTML/JSON fetches. */
-export const LIGHT_META_FETCH_TIMEOUT_MS = 20_000;
-/** 1 initial + 2 retries — enough for a blip, not a multi-minute cooldown. */
-export const LIGHT_META_FETCH_ATTEMPTS = 3;
-/** Cap Retry-After / backoff waits during light-meta (AO3 often returns long Retry-After). */
-export const LIGHT_META_MAX_WAIT_MS = 5_000;
+/**
+ * Light-meta targets under 1s per book on a healthy host.
+ * Fail fast on 429 / hang instead of multi-retry cooldown (library check must stay snappy).
+ */
+export const LIGHT_META_FETCH_TIMEOUT_MS = 5_000;
+/** One attempt by default; optional second only for non-429 blips. */
+export const LIGHT_META_FETCH_ATTEMPTS = 2;
+/** Cap backoff; 429 retries are skipped entirely for light-meta. */
+export const LIGHT_META_MAX_WAIT_MS = 200;
+/** Gap between library light-check books (sequential politeness). */
+export const LIGHT_META_LIBRARY_GAP_MS = 100;
 
 export async function gapBeforeNextFetch(ms: number = FFN_CHAPTER_GAP_MS): Promise<void> {
   if (ms > 0) await sleep(ms);
@@ -41,6 +46,8 @@ export async function fetchWithUpdatePoliteness<T>(
     maxAttempts?: number;
     /** Cap each backoff wait (including Retry-After). */
     maxWaitMs?: number;
+    /** When false, a rate-limit error fails immediately (no backoff retry). */
+    retryOnRateLimit?: boolean;
   },
 ): Promise<T> {
   const maxAttempts = opts?.maxAttempts ?? FFN_CHAPTER_ATTEMPTS;
@@ -50,13 +57,14 @@ export async function fetchWithUpdatePoliteness<T>(
       return await attempt();
     } catch (err) {
       lastError = err;
+      const rateLimited = opts?.isRateLimited?.(err) ?? (err instanceof Error && (/\(429\)/.test(err.message) || /rate.?limit/i.test(err.message)));
+      if (rateLimited && opts?.retryOnRateLimit === false) break;
       if (n >= maxAttempts) break;
       const retryAfterMs = opts?.retryAfterMsFromError?.(err);
       let waitMs = ffnRetryBackoffMs(n, { retryAfterMs });
       if (typeof opts?.maxWaitMs === 'number' && Number.isFinite(opts.maxWaitMs)) {
         waitMs = Math.min(waitMs, Math.max(0, opts.maxWaitMs));
       }
-      const rateLimited = opts?.isRateLimited?.(err) ?? (err instanceof Error && (/\(429\)/.test(err.message) || /rate.?limit/i.test(err.message)));
       opts?.onWait?.(waitMs, n, rateLimited);
       await sleep(waitMs);
     }

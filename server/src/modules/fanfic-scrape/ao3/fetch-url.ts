@@ -15,3 +15,20 @@ export function withAo3FetchParams(url: string, opts?: { viewFullWork?: boolean 
   }
   return parsed.toString();
 }
+
+/** Small chapter-index page for light-meta (avoids downloading chapter-1 HTML). */
+export function ao3NavigateUrl(workUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(workUrl);
+  } catch {
+    return workUrl;
+  }
+  const m = parsed.pathname.match(/\/works\/(\d+)/);
+  if (!m) return withAo3FetchParams(workUrl);
+  parsed.pathname = `/works/${m[1]}/navigate`;
+  parsed.search = '';
+  parsed.hash = '';
+  parsed.searchParams.set('view_adult', 'true');
+  return parsed.toString();
+}

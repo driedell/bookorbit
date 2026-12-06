@@ -17,7 +17,7 @@ import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
-import { gapBeforeNextFetch, sourcePollOrder } from './update/politeness';
+import { LIGHT_META_LIBRARY_GAP_MS, gapBeforeNextFetch, sourcePollOrder } from './update/politeness';
 
 export interface ImportFromLinkDto {
   url: string;
@@ -242,10 +242,14 @@ export class FanficScrapeService {
       status.currentBookId = watch.bookId;
       // Include the book currently fetching so the client can show a Checking badge.
       status.pendingBookIds = watches.slice(i).map((w) => w.bookId);
+      const itemStarted = Date.now();
       try {
         const result = await this.checkLightOnly(watch.bookId, user);
         status.checked += 1;
         if (result.updateAvailable) status.updatesFound += 1;
+        this.logger.log(
+          `[${event}] [end] libraryId=${libraryId} bookId=${watch.bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - library light check item completed`,
+        );
       } catch (error) {
         status.failed += 1;
         if (status.failures.length < 10) {
@@ -255,13 +259,13 @@ export class FanficScrapeService {
           });
         }
         this.logger.warn(
-          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
+          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
         );
       }
       // Drop this book from Checking immediately; remaining ids keep their badges.
       status.pendingBookIds = watches.slice(i + 1).map((w) => w.bookId);
       status.currentBookId = watches[i + 1]?.bookId ?? null;
-      if (i < watches.length - 1) await gapBeforeNextFetch();
+      if (i < watches.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
     }
 
     status.status = 'completed';

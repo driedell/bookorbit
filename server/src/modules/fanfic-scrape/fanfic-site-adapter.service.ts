@@ -1,18 +1,19 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import { withAo3FetchParams } from './ao3/fetch-url';
+import { ao3NavigateUrl, withAo3FetchParams } from './ao3/fetch-url';
 import { scrapeWorkWithChaptersFromDocument } from './ao3/scrape';
 import { scrapeFfnWorkFromUrl } from './ffn/server-scrape';
 import { SUPPORTED_FANFIC_SITES_HELP } from './metadata/desired-fields';
 import { canonicalizeFanficUrl, withCanonicalSourceUrl } from './sites/canonical-url';
 import { detectWorkPage } from './sites/detect';
-import { fetchDocument, fetchJson } from './sites/dom';
+import { fetchDocument, fetchHtml, fetchJson } from './sites/dom';
 import { FanficFetchError, isRateLimitedError } from './sites/fetch-error';
 import { mapScrapeError } from './sites/map-scrape-error';
 import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot, WorkSource } from './sites/types';
-import { lightMetaFromAo3Document, lightMetaFromFfnDocument, lightMetaFromWattpadStory, sourceFromLinkUrl } from './update/light-meta';
+import { lightMetaFromAo3Html } from './update/ao3-light-html';
+import { lightMetaFromFfnDocument, lightMetaFromWattpadStory, sourceFromLinkUrl } from './update/light-meta';
 import { LIGHT_META_FETCH_ATTEMPTS, LIGHT_META_FETCH_TIMEOUT_MS, LIGHT_META_MAX_WAIT_MS, fetchWithUpdatePoliteness } from './update/politeness';
 import type { LightMetaSnapshot } from './update/types';
 import { parseWattpadPath, storyIdFromPartApi } from './wattpad/resolve';
@@ -40,20 +41,31 @@ export class FanficSiteAdapterService {
     const { source, fetchUrl } = this.resolveFetchUrl(url);
     const event = 'fanfic_scrape.light_meta';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] source=${source} url="${sanitizeLogValue(fetchUrl)}" - light meta started`);
+    const lightUrl = source === 'ao3' ? ao3NavigateUrl(fetchUrl) : fetchUrl;
+    this.logger.log(`[${event}] [start] source=${source} url="${sanitizeLogValue(lightUrl)}" - light meta started`);
     try {
       let meta: LightMetaSnapshot;
+      let fetchMs = 0;
+      let parseMs = 0;
       if (source === 'wattpad') {
+        const fetchStarted = Date.now();
         meta = await this.wattpadLightMeta(url);
+        fetchMs = Date.now() - fetchStarted;
       } else if (source === 'ao3') {
-        const doc = await this.fetchDocumentPolite(withAo3FetchParams(fetchUrl), undefined, { light: true });
-        meta = lightMetaFromAo3Document(doc, fetchUrl);
+        const timed = await this.ao3LightMeta(fetchUrl);
+        meta = timed.meta;
+        fetchMs = timed.fetchMs;
+        parseMs = timed.parseMs;
       } else {
+        const fetchStarted = Date.now();
         const doc = await this.fetchDocumentPolite(fetchUrl, undefined, { light: true });
+        fetchMs = Date.now() - fetchStarted;
+        const parseStarted = Date.now();
         meta = lightMetaFromFfnDocument(doc, fetchUrl);
+        parseMs = Date.now() - parseStarted;
       }
       this.logger.log(
-        `[${event}] [end] source=${source} chapterCount=${meta.chapterCount} durationMs=${Date.now() - startedAt} - light meta completed`,
+        `[${event}] [end] source=${source} chapterCount=${meta.chapterCount} fetchMs=${fetchMs} parseMs=${parseMs} durationMs=${Date.now() - startedAt} - light meta completed`,
       );
       return meta;
     } catch (error) {
@@ -95,14 +107,14 @@ export class FanficSiteAdapterService {
     }
   }
 
-  private async fetchDocumentPolite(url: string, onProgress?: ScrapeProgressFn, opts?: { light?: boolean }): Promise<Document> {
-    const light = opts?.light === true;
-    return fetchWithUpdatePoliteness(() => fetchDocument(url, light ? { signal: AbortSignal.timeout(LIGHT_META_FETCH_TIMEOUT_MS) } : undefined), {
+  private lightFetchOpts(onProgress?: ScrapeProgressFn) {
+    return {
       isRateLimited: isRateLimitedError,
-      retryAfterMsFromError: (err) => (err instanceof FanficFetchError ? err.retryAfterMs : undefined),
-      maxAttempts: light ? LIGHT_META_FETCH_ATTEMPTS : undefined,
-      maxWaitMs: light ? LIGHT_META_MAX_WAIT_MS : undefined,
-      onWait: (waitMs, failedAttempt, rateLimited) => {
+      retryAfterMsFromError: (err: unknown) => (err instanceof FanficFetchError ? err.retryAfterMs : undefined),
+      maxAttempts: LIGHT_META_FETCH_ATTEMPTS,
+      maxWaitMs: LIGHT_META_MAX_WAIT_MS,
+      retryOnRateLimit: false as const,
+      onWait: (waitMs: number, failedAttempt: number, rateLimited: boolean) => {
         const secs = Math.max(1, Math.ceil(waitMs / 1000));
         onProgress?.(
           rateLimited
@@ -111,16 +123,39 @@ export class FanficSiteAdapterService {
           3,
         );
       },
-    });
+    };
+  }
+
+  /** AO3 light-meta: small `/navigate` page + cheerio stats/index parse (no JSDOM, no full work). */
+  private async ao3LightMeta(workUrl: string): Promise<{ meta: LightMetaSnapshot; fetchMs: number; parseMs: number }> {
+    const navigateUrl = ao3NavigateUrl(workUrl);
+    const fetchStarted = Date.now();
+    const html = await fetchWithUpdatePoliteness(
+      () => fetchHtml(navigateUrl, { signal: AbortSignal.timeout(LIGHT_META_FETCH_TIMEOUT_MS) }),
+      this.lightFetchOpts(),
+    );
+    const fetchMs = Date.now() - fetchStarted;
+    const parseStarted = Date.now();
+    const meta = lightMetaFromAo3Html(html, workUrl);
+    return { meta, fetchMs, parseMs: Date.now() - parseStarted };
+  }
+
+  private async fetchDocumentPolite(url: string, onProgress?: ScrapeProgressFn, opts?: { light?: boolean }): Promise<Document> {
+    const light = opts?.light === true;
+    return fetchWithUpdatePoliteness(
+      () => fetchDocument(url, light ? { signal: AbortSignal.timeout(LIGHT_META_FETCH_TIMEOUT_MS) } : undefined),
+      light
+        ? this.lightFetchOpts(onProgress)
+        : {
+            isRateLimited: isRateLimitedError,
+            retryAfterMsFromError: (err) => (err instanceof FanficFetchError ? err.retryAfterMs : undefined),
+            onWait: this.lightFetchOpts(onProgress).onWait,
+          },
+    );
   }
 
   private async wattpadLightMeta(url: string): Promise<LightMetaSnapshot> {
-    const lightFetch = {
-      isRateLimited: isRateLimitedError,
-      retryAfterMsFromError: (err: unknown) => (err instanceof FanficFetchError ? err.retryAfterMs : undefined),
-      maxAttempts: LIGHT_META_FETCH_ATTEMPTS,
-      maxWaitMs: LIGHT_META_MAX_WAIT_MS,
-    };
+    const lightFetch = this.lightFetchOpts();
     const { pathname } = new URL(url);
     const parsed = parseWattpadPath(pathname);
     let storyId = parsed.kind === 'story' ? parsed.id : null;

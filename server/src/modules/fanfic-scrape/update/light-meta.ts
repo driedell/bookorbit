@@ -1,9 +1,10 @@
-import { parseAo3PublicationDates, parseComplete, parseWordCount, scrapeWorkMetadataFromDocument } from '../ao3/scrape';
+import { parseAo3PublicationDates, parseChaptersStat, parseComplete, parseWordCount } from '../ao3/scrape';
 import { parseFfnMetaLine } from '../ffn/meta';
 import { canonicalWorkUrl } from '../sites/canonical-url';
 import { detectWorkPage } from '../sites/detect';
 import { textContent } from '../sites/dom';
 import type { WorkSource } from '../sites/types';
+import { lightMetaFromAo3Html } from './ao3-light-html';
 import type { LightMetaSnapshot } from './types';
 
 type WattpadStoryLight = {
@@ -63,19 +64,32 @@ function wattpadStoryId(url: string): string {
   throw new Error('Wattpad light check needs a /story/{id} URL');
 }
 
-/** Light meta from an already-parsed AO3 work document. */
+/** Light meta from an already-parsed AO3 work/navigate document (stats + index only). */
 export function lightMetaFromAo3Document(doc: Document, pageUrl: string): LightMetaSnapshot {
-  const snap = scrapeWorkMetadataFromDocument(doc, pageUrl);
-  const { updatedAt } = parseAo3PublicationDates(doc);
+  // Prefer cheerio path when we have serialized HTML; Document path stays stats-only (no chapter scrape).
+  const html = typeof doc.documentElement?.outerHTML === 'string' ? doc.documentElement.outerHTML : '';
+  if (html.length > 32) {
+    return lightMetaFromAo3Html(html, pageUrl);
+  }
+  const externalId = ao3WorkId(pageUrl);
+  const { current } = parseChaptersStat(doc);
+  const navigateCount = doc.querySelectorAll('ol.chapter.index li, ol.chapter li, #chapter_index li').length;
+  const { updatedAt, publishedAt } = parseAo3PublicationDates(doc);
+  const title =
+    textContent(doc.querySelector('h2.heading a, h2.heading')) ||
+    textContent(doc.querySelector('title'))
+      .replace(/\s*[-–|].*$/, '')
+      .trim() ||
+    'Untitled';
   return {
     source: 'ao3',
-    sourceUrl: snap.sourceUrl,
-    externalId: snap.externalId,
-    title: snap.title,
-    chapterCount: Math.max(1, snap.chapters.length),
-    updatedAt: updatedAt || snap.updatedAt,
-    wordCount: parseWordCount(doc) ?? snap.wordCount,
-    complete: parseComplete(doc) ?? snap.complete,
+    sourceUrl: canonicalWorkUrl('ao3', pageUrl, externalId),
+    externalId,
+    title,
+    chapterCount: Math.max(current ?? 0, navigateCount, 1),
+    updatedAt: updatedAt || publishedAt,
+    wordCount: parseWordCount(doc),
+    complete: parseComplete(doc),
   };
 }
 

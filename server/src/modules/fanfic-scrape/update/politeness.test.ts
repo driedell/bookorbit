@@ -56,4 +56,22 @@ describe('fetchWithUpdatePoliteness', () => {
       expect(call[0]).toBeLessThanOrEqual(LIGHT_META_MAX_WAIT_MS);
     }
   });
+
+  it('fails immediately on 429 when retryOnRateLimit is false', async () => {
+    const { sleep } = await import('../sites/dom');
+    const sleepMock = vi.mocked(sleep);
+    const attempt = vi.fn(() => Promise.reject(new Error('Failed to fetch (429): https://archiveofourown.org/works/1')));
+
+    await expect(
+      fetchWithUpdatePoliteness(attempt, {
+        maxAttempts: 3,
+        maxWaitMs: LIGHT_META_MAX_WAIT_MS,
+        retryOnRateLimit: false,
+        isRateLimited: () => true,
+      }),
+    ).rejects.toThrow(/429/);
+
+    expect(attempt).toHaveBeenCalledTimes(1);
+    expect(sleepMock).not.toHaveBeenCalled();
+  });
 });
