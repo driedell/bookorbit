@@ -27,4 +27,11 @@ export class FanficScrapeController {
   checkNow(@Param('bookId', ParseIntPipe) bookId: number, @CurrentUser() user: RequestUser) {
     return this.scrape.checkNow(bookId, user);
   }
+
+  @Post('libraries/:libraryId/fanfic-watch/check')
+  @HttpCode(HttpStatus.OK)
+  @RequireLibraryAccess('viewer')
+  checkLibrary(@Param('libraryId', ParseIntPipe) libraryId: number, @CurrentUser() user: RequestUser) {
+    return this.scrape.checkLibrary(libraryId, user);
+  }
 }

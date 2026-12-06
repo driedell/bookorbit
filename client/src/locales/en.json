@@ -13387,6 +13387,15 @@
         "started": "Scanning {name}",
         "finished": "Scan of {name} finished"
       },
+      "fanficCheck": {
+        "label": "Check for updates",
+        "checking": "Checking",
+        "none": "No watched fanfic books in this library.",
+        "done": "{checked, plural, one {Checked # watched book} other {Checked # watched books}}. {updates, plural, one {# update available} other {# updates available}}.",
+        "doneWithFailures": "{checked, plural, one {Checked # watched book} other {Checked # watched books}}. {updates, plural, one {# update available} other {# updates available}}. {failed, plural, one {# failed} other {# failed}}.",
+        "allFailed": "Could not check fanfic updates ({failed, plural, one {# book} other {# books}} failed).",
+        "failed": "Could not check fanfic updates."
+      },
       "viewModes": "View mode",
       "legend": "Volume colours"
     },

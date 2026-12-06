@@ -46,7 +46,16 @@ export class FanficWatchService {
     return this.toWatch(row, placement);
   }
 
-  async list(user: RequestUser, filters: { enabled?: boolean; updateAvailable?: boolean; newContentUnread?: boolean; pendingPull?: boolean }) {
+  async list(
+    user: RequestUser,
+    filters: {
+      enabled?: boolean;
+      updateAvailable?: boolean;
+      newContentUnread?: boolean;
+      pendingPull?: boolean;
+      libraryId?: number;
+    },
+  ) {
     const rows = await this.repo.listForUser(user.id, filters);
     return {
       items: rows.map((row) =>
@@ -182,10 +191,13 @@ export class FanficWatchService {
     }
   }
 
-  async reportUpdate(bookId: number, user: RequestUser, dto: ReportFanficUpdateDto): Promise<FanficWatch> {
+  async reportUpdate(bookId: number, user: RequestUser, dto: ReportFanficUpdateDto, opts?: { queueAutoPull?: boolean }): Promise<FanficWatch> {
     const event = 'fanfic_watch.report_update';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] bookId=${bookId} userId=${user.id} unchanged=${dto.unchanged === true} - report fanfic update started`);
+    const queueAutoPull = opts?.queueAutoPull !== false;
+    this.logger.log(
+      `[${event}] [start] bookId=${bookId} userId=${user.id} unchanged=${dto.unchanged === true} queueAutoPull=${queueAutoPull} - report fanfic update started`,
+    );
 
     try {
       const placement = await this.requireBook(bookId, user);
@@ -238,7 +250,7 @@ export class FanficWatchService {
 
       const shouldNotify = !dismissed && !existing.updateAvailable;
       const shouldAutoQueuePull =
-        shouldNotify && existing.autoPull === true && !existing.pullRequestedAt && placement.organizationMode !== 'book_per_file';
+        queueAutoPull && shouldNotify && existing.autoPull === true && !existing.pullRequestedAt && placement.organizationMode !== 'book_per_file';
       const row = await this.repo.update(existing.id, {
         lastCheckedAt: now,
         ...(dto.site ? { site: dto.site } : {}),

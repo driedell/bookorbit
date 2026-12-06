@@ -386,6 +386,39 @@ describe('FanficWatchService.reportUpdate', () => {
     expect(repo.update.mock.calls[0]![1]).not.toHaveProperty('pullRequestedAt');
   });
 
+  it('does not auto-queue pull when queueAutoPull is false (library light check)', async () => {
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: true,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      baselineChapterCount: 20,
+      baselineUpdatedAt: null,
+      baselineWordCount: null,
+      remoteChapterCount: 20,
+      dismissedRemoteChapterCount: null,
+      updateAvailable: false,
+      updateAvailableAt: null,
+      pullRequestedAt: null,
+    });
+
+    const watch = await service.reportUpdate(5, user, { chapterCount: 25, site: 'ao3' }, { queueAutoPull: false });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        updateAvailable: true,
+        remoteChapterCount: 25,
+      }),
+    );
+    expect(repo.update.mock.calls[0]![1]).not.toHaveProperty('pullRequestedAt');
+    expect(watch.updateAvailable).toBe(true);
+    expect(watch.pullRequestedAt).toBeNull();
+  });
+
   it('does not advance when remote matches baseline', async () => {
     repo.findByUserAndBook.mockResolvedValue({
       id: 5,

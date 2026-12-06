@@ -17,6 +17,7 @@ import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
+import { gapBeforeNextFetch, sourcePollOrder } from './update/politeness';
 
 export interface ImportFromLinkDto {
   url: string;
@@ -25,10 +26,20 @@ export interface ImportFromLinkDto {
   autoPull?: boolean;
 }
 
+export interface LibraryFanficCheckResult {
+  libraryId: number;
+  total: number;
+  checked: number;
+  updatesFound: number;
+  failed: number;
+  failures: Array<{ bookId: number; error: string }>;
+}
+
 @Injectable()
 export class FanficScrapeService {
   private readonly logger = new Logger(FanficScrapeService.name);
   private readonly pullInFlight = new Set<string>();
+  private readonly libraryCheckInFlight = new Set<string>();
 
   constructor(
     private readonly adapters: FanficSiteAdapterService,
@@ -151,6 +162,86 @@ export class FanficScrapeService {
       `[${event}] [end] bookId=${bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - startedAt} - check now completed`,
     );
     return result;
+  }
+
+  /**
+   * Library header “Check for updates”: light-meta only for every enabled Watch+Link.
+   * Flags update-available; never queues or runs Pull / EPUB download (even if auto-pull is on).
+   */
+  async checkLibrary(libraryId: number, user: RequestUser): Promise<LibraryFanficCheckResult> {
+    const event = 'fanfic_scrape.check_library';
+    const startedAt = Date.now();
+    const lockKey = `${user.id}:${libraryId}`;
+    if (this.libraryCheckInFlight.has(lockKey)) {
+      throw new BadRequestException('A fanfic update check is already running for this library.');
+    }
+
+    const library = await this.libraries.findOne(libraryId);
+    if (!library) throw new NotFoundException(`Library ${libraryId} not found`);
+
+    this.libraryCheckInFlight.add(lockKey);
+    this.logger.log(`[${event}] [start] libraryId=${libraryId} userId=${user.id} - library light check started`);
+
+    try {
+      const { items } = await this.fanficWatch.list(user, { enabled: true, libraryId });
+      const watches = items
+        .filter((w) => Boolean(w.sourceUrl?.trim()))
+        .sort((a, b) => sourcePollOrder(a.site) - sourcePollOrder(b.site) || a.bookId - b.bookId);
+
+      let checked = 0;
+      let updatesFound = 0;
+      let failed = 0;
+      const failures: Array<{ bookId: number; error: string }> = [];
+
+      for (let i = 0; i < watches.length; i++) {
+        const watch = watches[i]!;
+        try {
+          const result = await this.checkLightOnly(watch.bookId, user);
+          checked += 1;
+          if (result.updateAvailable) updatesFound += 1;
+        } catch (error) {
+          failed += 1;
+          if (failures.length < 10) {
+            failures.push({
+              bookId: watch.bookId,
+              error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+            });
+          }
+          this.logger.warn(
+            `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
+          );
+        }
+        if (i < watches.length - 1) await gapBeforeNextFetch();
+      }
+
+      this.logger.log(
+        `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${watches.length} checked=${checked} updatesFound=${updatesFound} failed=${failed} durationMs=${Date.now() - startedAt} - library light check completed`,
+      );
+      return { libraryId, total: watches.length, checked, updatesFound, failed, failures };
+    } finally {
+      this.libraryCheckInFlight.delete(lockKey);
+    }
+  }
+
+  /** Light-meta detect only: set update-available flags; never queue Nest Pull. */
+  private async checkLightOnly(bookId: number, user: RequestUser) {
+    const watch = await this.fanficWatch.getForBook(bookId, user);
+    if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
+    if (!watch.sourceUrl) throw new BadRequestException('Watch has no source URL.');
+
+    const meta = await this.adapters.fetchLightMeta(watch.sourceUrl);
+    return this.fanficWatch.reportUpdate(
+      bookId,
+      user,
+      {
+        chapterCount: meta.chapterCount,
+        wordCount: meta.wordCount,
+        updatedAt: toBookOrbitUpdatedAt(meta.updatedAt) ?? undefined,
+        site: meta.source,
+        unchanged: !isUpdateAvailable(meta, watch),
+      },
+      { queueAutoPull: false },
+    );
   }
 
   /** Upload-modal Import from Link: scrape + EPUB + create/overwrite + Link + optional Watch. */

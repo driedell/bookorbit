@@ -23,6 +23,8 @@ import FormatFacetChips from '@/components/browse-header/FormatFacetChips.vue'
 import BrowseViewControls from '@/components/browse-header/BrowseViewControls.vue'
 import BrowsePageMenu from '@/components/browse-header/BrowsePageMenu.vue'
 import BrowseScanButton from '@/components/browse-header/BrowseScanButton.vue'
+import BrowseFanficCheckButton from '@/components/browse-header/BrowseFanficCheckButton.vue'
+import { runLibraryFanficCheck } from '@/features/fanfic-watch/lib/check-library'
 import { barDivider, formatChipFacets, outlineButton, type BrowseHeaderFact } from '@/components/browse-header/browse-header'
 import { useBookCountFacts } from '@/components/browse-header/useBookCountFacts'
 import { entityCount, type CountableEntity } from '@/lib/entity-count'
@@ -489,6 +491,20 @@ function handleMenuScan() {
   if (currentLibrary.value) void scanLibrary(currentLibrary.value)
 }
 
+const fanficCheckBusy = ref(false)
+
+async function handleMenuFanficCheck() {
+  if (!currentLibrary.value || fanficCheckBusy.value) return
+  fanficCheckBusy.value = true
+  try {
+    await runLibraryFanficCheck(currentLibrary.value.id)
+  } catch {
+    // Toast already shown.
+  } finally {
+    fanficCheckBusy.value = false
+  }
+}
+
 function openLibrarySettings() {
   if (libraryId.value === null) return
   void router.push({ name: 'settings-libraries', query: { edit: String(libraryId.value) } })
@@ -829,12 +845,17 @@ defineOptions({ name: 'HomeView' })
         </template>
 
         <template #actions>
+          <BrowseFanficCheckButton v-if="currentLibrary" class="hidden md:inline-flex" :library="currentLibrary" />
           <BrowseScanButton v-if="canManageLibraries && currentLibrary" class="hidden md:inline-flex" :library="currentLibrary" />
           <button v-if="canUpload && currentLibrary" type="button" :class="cn(outlineButton, 'hidden md:inline-flex')" @click="openUpload">
             <Upload :size="14" class="text-muted-foreground" aria-hidden="true" />
             {{ t('book.detail.addFile.upload') }}
           </button>
-          <BrowsePageMenu v-if="hasPageMenu" :name="title">
+          <BrowsePageMenu v-if="hasPageMenu || currentLibrary" :name="title">
+            <DropdownMenuItem v-if="currentLibrary" class="md:hidden" @click="handleMenuFanficCheck">
+              <Telescope :size="14" class="mr-2" />
+              {{ t('components.browseHeader.fanficCheck.label') }}
+            </DropdownMenuItem>
             <DropdownMenuItem v-if="canManageLibraries && currentLibrary" class="md:hidden" @click="handleMenuScan">
               <RefreshCw :size="14" class="mr-2" />
               {{ t('settings.admin.libraries.scan') }}

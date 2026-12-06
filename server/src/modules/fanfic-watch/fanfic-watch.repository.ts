@@ -23,7 +23,13 @@ export class FanficWatchRepository {
 
   async listForUser(
     userId: number,
-    filters: { enabled?: boolean; updateAvailable?: boolean; newContentUnread?: boolean; pendingPull?: boolean },
+    filters: {
+      enabled?: boolean;
+      updateAvailable?: boolean;
+      newContentUnread?: boolean;
+      pendingPull?: boolean;
+      libraryId?: number;
+    },
   ): Promise<
     Array<
       FanficWatchRow & {
@@ -38,6 +44,7 @@ export class FanficWatchRepository {
     if (filters.updateAvailable !== undefined) predicates.push(eq(fanficWatches.updateAvailable, filters.updateAvailable));
     if (filters.newContentUnread !== undefined) predicates.push(eq(fanficWatches.newContentUnread, filters.newContentUnread));
     if (filters.pendingPull === true) predicates.push(isNotNull(fanficWatches.pullRequestedAt));
+    if (filters.libraryId !== undefined) predicates.push(eq(books.libraryId, filters.libraryId));
 
     return this.db
       .select({
