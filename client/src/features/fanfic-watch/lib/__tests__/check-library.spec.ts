@@ -3,9 +3,9 @@ import type { LibraryFanficCheckStatus } from '@bookorbit/types'
 
 const apiJson = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const nudgeFanficUpdateBadgeRefresh = vi.fn<() => void>()
-const toastSuccess = vi.fn()
-const toastMessage = vi.fn()
-const toastError = vi.fn()
+const toastSuccess = vi.fn<(...args: unknown[]) => void>()
+const toastMessage = vi.fn<(...args: unknown[]) => void>()
+const toastError = vi.fn<(...args: unknown[]) => void>()
 
 vi.mock('@/lib/api-json', () => ({
   apiJson,
