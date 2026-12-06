@@ -14,7 +14,7 @@ import { emitLibraryUploadCompleted } from '../composables/useLibraryUploadEvent
 import { useBookDestination } from '../composables/useBookDestination'
 import BookDestinationFields from './BookDestinationFields.vue'
 import { formatBytes } from '@/lib/formatting'
-import { apiJson, jsonBody } from '@/lib/api-json'
+import { ApiError, apiJson, jsonBody } from '@/lib/api-json'
 import { toast } from 'vue-sonner'
 const props = defineProps<{
   libraryId?: number
@@ -90,7 +90,10 @@ async function handleFanficImport() {
     emit('uploaded', [result.bookId])
     fanficLinkUrl.value = ''
   } catch (err) {
-    const msg = err instanceof Error ? err.message : t('library.upload.fanficImport.failed')
+    // Prefer the Nest message (rate limit, unsupported, scrape fail) over the generic fallback.
+    const serverMsg =
+      err instanceof ApiError && err.serverMessage && !/^internal server error$/i.test(err.serverMessage.trim()) ? err.serverMessage.trim() : null
+    const msg = serverMsg || (err instanceof Error && err.message ? err.message : t('library.upload.fanficImport.failed'))
     fanficLinkError.value = msg
     toast.error(msg)
   } finally {

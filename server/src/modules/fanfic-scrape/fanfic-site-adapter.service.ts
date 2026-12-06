@@ -4,16 +4,18 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { scrapeWorkWithChaptersFromDocument } from './ao3/scrape';
 import { scrapeFfnWorkFromUrl } from './ffn/server-scrape';
 import { SUPPORTED_FANFIC_SITES_HELP } from './metadata/desired-fields';
-import { withCanonicalSourceUrl } from './sites/canonical-url';
+import { canonicalizeFanficUrl, withCanonicalSourceUrl } from './sites/canonical-url';
 import { detectWorkPage } from './sites/detect';
-import { fetchDocument } from './sites/dom';
+import { fetchDocument, fetchJson } from './sites/dom';
+import { FanficFetchError, isRateLimitedError } from './sites/fetch-error';
+import { mapScrapeError } from './sites/map-scrape-error';
 import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot, WorkSource } from './sites/types';
 import { lightMetaFromAo3Document, lightMetaFromFfnDocument, lightMetaFromWattpadStory, sourceFromLinkUrl } from './update/light-meta';
+import { fetchWithUpdatePoliteness } from './update/politeness';
 import type { LightMetaSnapshot } from './update/types';
-import { scrapeWattpadWorkFromUrl } from './wattpad/server-scrape';
-import { fetchJson } from './sites/dom';
 import { parseWattpadPath, storyIdFromPartApi } from './wattpad/resolve';
+import { scrapeWattpadWorkFromUrl } from './wattpad/server-scrape';
 
 @Injectable()
 export class FanficSiteAdapterService {
@@ -27,21 +29,27 @@ export class FanficSiteAdapterService {
     return source;
   }
 
-  async fetchLightMeta(url: string): Promise<LightMetaSnapshot> {
+  /** Canonical work/chapter-1 URL used for fetch + Link field. */
+  resolveFetchUrl(url: string): { source: WorkSource; fetchUrl: string } {
     const source = this.requireSupportedSource(url);
+    return { source, fetchUrl: canonicalizeFanficUrl(url) };
+  }
+
+  async fetchLightMeta(url: string): Promise<LightMetaSnapshot> {
+    const { source, fetchUrl } = this.resolveFetchUrl(url);
     const event = 'fanfic_scrape.light_meta';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] source=${source} url="${sanitizeLogValue(url)}" - light meta started`);
+    this.logger.log(`[${event}] [start] source=${source} url="${sanitizeLogValue(fetchUrl)}" - light meta started`);
     try {
       let meta: LightMetaSnapshot;
       if (source === 'wattpad') {
         meta = await this.wattpadLightMeta(url);
       } else if (source === 'ao3') {
-        const doc = await fetchDocument(url);
-        meta = lightMetaFromAo3Document(doc, url);
+        const doc = await this.fetchDocumentPolite(fetchUrl);
+        meta = lightMetaFromAo3Document(doc, fetchUrl);
       } else {
-        const doc = await fetchDocument(url);
-        meta = lightMetaFromFfnDocument(doc, url);
+        const doc = await this.fetchDocumentPolite(fetchUrl);
+        meta = lightMetaFromFfnDocument(doc, fetchUrl);
       }
       this.logger.log(
         `[${event}] [end] source=${source} chapterCount=${meta.chapterCount} durationMs=${Date.now() - startedAt} - light meta completed`,
@@ -51,23 +59,25 @@ export class FanficSiteAdapterService {
       this.logger.warn(
         `[${event}] [fail] source=${source} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - light meta failed`,
       );
-      throw error;
+      mapScrapeError(error);
     }
   }
 
   async scrapeFullWork(url: string, onProgress?: ScrapeProgressFn): Promise<WorkSnapshot> {
-    const source = this.requireSupportedSource(url);
+    const { source, fetchUrl } = this.resolveFetchUrl(url);
     const event = 'fanfic_scrape.full';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] source=${source} url="${sanitizeLogValue(url)}" - full scrape started`);
+    this.logger.log(`[${event}] [start] source=${source} url="${sanitizeLogValue(fetchUrl)}" - full scrape started`);
     try {
       let snapshot: WorkSnapshot;
       if (source === 'ao3') {
         onProgress?.('Fetching work page…', 2);
-        const doc = await fetchDocument(url);
-        snapshot = await scrapeWorkWithChaptersFromDocument(doc, url, onProgress, null);
+        // Prefer full-work view up front so chapter URLs do not need a second round-trip.
+        const fullUrl = `${fetchUrl}${fetchUrl.includes('?') ? '&' : '?'}view_full_work=true`;
+        const doc = await this.fetchDocumentPolite(fullUrl, onProgress);
+        snapshot = await scrapeWorkWithChaptersFromDocument(doc, fullUrl, onProgress, null);
       } else if (source === 'ffn') {
-        snapshot = await scrapeFfnWorkFromUrl(url, onProgress);
+        snapshot = await scrapeFfnWorkFromUrl(fetchUrl, onProgress);
       } else {
         snapshot = await scrapeWattpadWorkFromUrl(url, onProgress);
       }
@@ -80,8 +90,24 @@ export class FanficSiteAdapterService {
       this.logger.warn(
         `[${event}] [fail] source=${source} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - full scrape failed`,
       );
-      throw error;
+      mapScrapeError(error);
     }
+  }
+
+  private async fetchDocumentPolite(url: string, onProgress?: ScrapeProgressFn): Promise<Document> {
+    return fetchWithUpdatePoliteness(() => fetchDocument(url), {
+      isRateLimited: isRateLimitedError,
+      retryAfterMsFromError: (err) => (err instanceof FanficFetchError ? err.retryAfterMs : undefined),
+      onWait: (waitMs, failedAttempt, rateLimited) => {
+        const secs = Math.max(1, Math.ceil(waitMs / 1000));
+        onProgress?.(
+          rateLimited
+            ? `Rate limited; waiting ${secs}s before retry ${failedAttempt}…`
+            : `Fetch failed; waiting ${secs}s before retry ${failedAttempt}…`,
+          3,
+        );
+      },
+    });
   }
 
   private async wattpadLightMeta(url: string): Promise<LightMetaSnapshot> {

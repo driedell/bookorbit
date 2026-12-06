@@ -309,9 +309,16 @@ export async function scrapeWorkWithChaptersFromDocument(
   if (snapshot.chapters.length > 1) {
     try {
       const expected = snapshot.chapters.length;
-      onProgress?.('Fetching full work…', 5, 0, expected);
-      const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
-      const fullDoc = await fetchDocument(fullUrl);
+      // Caller may already have fetched ?view_full_work=true - reuse that DOM when possible.
+      const alreadyFull = /(?:\?|&)view_full_work=true(?:&|$)/.test(pageUrl);
+      let fullDoc = alreadyFull ? doc : null;
+      if (!fullDoc) {
+        onProgress?.('Fetching full work…', 5, 0, expected);
+        const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
+        fullDoc = await fetchDocument(fullUrl);
+      } else {
+        onProgress?.('Parsing full work…', 5, 0, expected);
+      }
       // Full-work HTML includes the work preface even when we opened a later chapter.
       if (!snapshot.summary.trim()) {
         snapshot.summary = extractWorkPrefaceSummaryText(fullDoc);

@@ -1,3 +1,4 @@
+import { detectWorkPage } from './detect';
 import type { WorkSource } from './types';
 
 /**
@@ -55,4 +56,24 @@ function fallbackFromId(source: WorkSource, externalId: string): string {
 export function withCanonicalSourceUrl<T extends { source: WorkSource; sourceUrl: string; externalId: string }>(snapshot: T): T {
   snapshot.sourceUrl = canonicalWorkUrl(snapshot.source, snapshot.sourceUrl, snapshot.externalId);
   return snapshot;
+}
+
+/**
+ * Normalize a pasted Import/Pull URL to the work/chapter-1 Link before fetching.
+ * AO3 chapter URLs → `/works/{id}`; FFN → `/s/{id}/1/`; Wattpad story URLs → `/story/{id}`.
+ * Wattpad part pages stay as-is until the adapter resolves the story id.
+ */
+export function canonicalizeFanficUrl(url: string): string {
+  const trimmed = url.trim();
+  const source = detectWorkPage(trimmed)?.source;
+  if (!source) return trimmed;
+  if (source === 'wattpad') {
+    try {
+      const path = new URL(trimmed).pathname;
+      if (!/^\/story\/\d+/.test(path)) return trimmed;
+    } catch {
+      return trimmed;
+    }
+  }
+  return canonicalWorkUrl(source, trimmed);
 }
