@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '@/i18n/formatters'
@@ -24,7 +24,8 @@ import BrowseViewControls from '@/components/browse-header/BrowseViewControls.vu
 import BrowsePageMenu from '@/components/browse-header/BrowsePageMenu.vue'
 import BrowseScanButton from '@/components/browse-header/BrowseScanButton.vue'
 import BrowseFanficCheckButton from '@/components/browse-header/BrowseFanficCheckButton.vue'
-import { runLibraryFanficCheck } from '@/features/fanfic-watch/lib/check-library'
+import { runLibraryFanficCheck, syncLibraryFanficCheckStatus } from '@/features/fanfic-watch/lib/check-library'
+import { useLibraryFanficCheckBusy } from '@/features/fanfic-watch/lib/library-check-progress'
 import { barDivider, formatChipFacets, outlineButton, type BrowseHeaderFact } from '@/components/browse-header/browse-header'
 import { useBookCountFacts } from '@/components/browse-header/useBookCountFacts'
 import { entityCount, type CountableEntity } from '@/lib/entity-count'
@@ -491,17 +492,34 @@ function handleMenuScan() {
   if (currentLibrary.value) void scanLibrary(currentLibrary.value)
 }
 
-const fanficCheckBusy = ref(false)
+const fanficCheckBusy = useLibraryFanficCheckBusy()
+
+async function resumeLibraryFanficCheck() {
+  if (!currentLibrary.value) return
+  try {
+    await syncLibraryFanficCheckStatus(currentLibrary.value.id)
+  } catch {
+    // Mount resume is best-effort.
+  }
+}
+
+onMounted(() => {
+  void resumeLibraryFanficCheck()
+})
+
+watch(
+  () => currentLibrary.value?.id,
+  () => {
+    void resumeLibraryFanficCheck()
+  },
+)
 
 async function handleMenuFanficCheck() {
   if (!currentLibrary.value || fanficCheckBusy.value) return
-  fanficCheckBusy.value = true
   try {
     await runLibraryFanficCheck(currentLibrary.value.id)
   } catch {
     // Toast already shown.
-  } finally {
-    fanficCheckBusy.value = false
   }
 }
 
@@ -852,9 +870,9 @@ defineOptions({ name: 'HomeView' })
             {{ t('book.detail.addFile.upload') }}
           </button>
           <BrowsePageMenu v-if="hasPageMenu || currentLibrary" :name="title">
-            <DropdownMenuItem v-if="currentLibrary" class="md:hidden" @click="handleMenuFanficCheck">
+            <DropdownMenuItem v-if="currentLibrary" class="md:hidden" :disabled="fanficCheckBusy" @click="handleMenuFanficCheck">
               <Telescope :size="14" class="mr-2" />
-              {{ t('components.browseHeader.fanficCheck.label') }}
+              {{ fanficCheckBusy ? t('components.browseHeader.fanficCheck.checking') : t('components.browseHeader.fanficCheck.label') }}
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canManageLibraries && currentLibrary" class="md:hidden" @click="handleMenuScan">
               <RefreshCw :size="14" class="mr-2" />

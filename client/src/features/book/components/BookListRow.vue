@@ -30,6 +30,7 @@ import {
   TriangleAlert,
 } from '@lucide/vue'
 import FanficUpdateBadge from '@/features/fanfic-watch/components/FanficUpdateBadge.vue'
+import { useLibraryFanficCheckingBook } from '@/features/fanfic-watch/lib/library-check-progress'
 import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
 import {
   DropdownMenu,
@@ -113,6 +114,12 @@ const collapsedProgressPercent = computed(() => {
   return Math.min(100, Math.max(0, (collapsedReadCount.value / collapsedBookCount.value) * 100))
 })
 const authorLine = computed(() => props.book.authors.join(', ') || null)
+const fanficChecking = useLibraryFanficCheckingBook(() => props.book.id)
+const fanficBadgeKind = computed(() => {
+  if (fanficChecking.value) return 'checking' as const
+  if (props.book.fanficUpdateAvailable) return 'update' as const
+  return 'downloaded' as const
+})
 const authorQuery = computed(() => props.book.authors[0] ?? null)
 const seriesLine = computed(() => {
   if (!props.book.seriesName) return null
@@ -120,6 +127,9 @@ const seriesLine = computed(() => {
 })
 
 const isMissing = computed(() => props.book.status === 'missing')
+const showFanficBadge = computed(
+  () => (fanficChecking.value || props.book.fanficUpdateAvailable || props.book.fanficNewContentUnread) && !isMissing.value,
+)
 const primaryFile = computed(() => getPrimaryBookFile(props.book.files))
 const mediaProfile = computed(() => getBookMediaProfile(props.book.files))
 const isAudiobook = computed(() => mediaProfile.value.primaryMediaKind === 'audiobook')
@@ -459,11 +469,7 @@ function handleRowAuxClick(event: MouseEvent) {
         <span v-else class="text-sm font-medium text-foreground truncate leading-snug" :class="isMissing ? 'opacity-60' : ''">{{
           book.title ?? '-'
         }}</span>
-        <FanficUpdateBadge
-          v-if="(book.fanficUpdateAvailable || book.fanficNewContentUnread) && !isMissing"
-          soft
-          :kind="book.fanficUpdateAvailable ? 'update' : 'downloaded'"
-        />
+        <FanficUpdateBadge v-if="showFanficBadge" soft :kind="fanficBadgeKind" />
       </div>
       <button v-if="authorLine" class="w-fit max-w-full text-xs text-muted-foreground truncate hover:underline" @click.stop="openAuthorBrowse">
         {{ authorLine }}

@@ -20738,6 +20738,7 @@
     "dismiss": "Dismiss",
     "badge": "Update",
     "badgeDownloaded": "Ready",
+    "badgeChecking": "Checking",
     "enabledToast": "Watching for updates",
     "disabledToast": "Stopped watching",
     "pullRequestedToast": "Pull started. BookOrbit is downloading the update.",

@@ -1,6 +1,7 @@
 /**
  * Shared multi-fetch politeness for update light-checks and Pull chapter fetches.
- * Reuses FFN schedule: 250ms gap; on failure 1s → 5s → 10s×5 then hard-fail.
+ * Full scrape reuses FFN schedule: 250ms gap; on failure 1s → 5s → 10s×5 then hard-fail.
+ * Light-meta library checks use shorter caps so a 429 does not stall for minutes per book.
  */
 import { FFN_CHAPTER_ATTEMPTS, FFN_CHAPTER_GAP_MS, FFN_RETRY_WAIT_MS, ffnRetryBackoffMs, parseRetryAfterMs } from '../ffn/fetch-polite';
 import { sleep } from '../sites/dom';
@@ -12,6 +13,13 @@ export {
   ffnRetryBackoffMs as updateRetryBackoffMs,
   parseRetryAfterMs,
 };
+
+/** Per-request abort for light-meta HTML/JSON fetches. */
+export const LIGHT_META_FETCH_TIMEOUT_MS = 20_000;
+/** 1 initial + 2 retries — enough for a blip, not a multi-minute cooldown. */
+export const LIGHT_META_FETCH_ATTEMPTS = 3;
+/** Cap Retry-After / backoff waits during light-meta (AO3 often returns long Retry-After). */
+export const LIGHT_META_MAX_WAIT_MS = 5_000;
 
 export async function gapBeforeNextFetch(ms: number = FFN_CHAPTER_GAP_MS): Promise<void> {
   if (ms > 0) await sleep(ms);
@@ -29,17 +37,25 @@ export async function fetchWithUpdatePoliteness<T>(
     onWait?: (waitMs: number, failedAttempt: number, rateLimited: boolean) => void;
     isRateLimited?: (err: unknown) => boolean;
     retryAfterMsFromError?: (err: unknown) => number | undefined;
+    /** Override attempt count (default: full FFN chapter schedule). */
+    maxAttempts?: number;
+    /** Cap each backoff wait (including Retry-After). */
+    maxWaitMs?: number;
   },
 ): Promise<T> {
+  const maxAttempts = opts?.maxAttempts ?? FFN_CHAPTER_ATTEMPTS;
   let lastError: unknown;
-  for (let n = 1; n <= FFN_CHAPTER_ATTEMPTS; n++) {
+  for (let n = 1; n <= maxAttempts; n++) {
     try {
       return await attempt();
     } catch (err) {
       lastError = err;
-      if (n >= FFN_CHAPTER_ATTEMPTS) break;
+      if (n >= maxAttempts) break;
       const retryAfterMs = opts?.retryAfterMsFromError?.(err);
-      const waitMs = ffnRetryBackoffMs(n, { retryAfterMs });
+      let waitMs = ffnRetryBackoffMs(n, { retryAfterMs });
+      if (typeof opts?.maxWaitMs === 'number' && Number.isFinite(opts.maxWaitMs)) {
+        waitMs = Math.min(waitMs, Math.max(0, opts.maxWaitMs));
+      }
       const rateLimited = opts?.isRateLimited?.(err) ?? (err instanceof Error && (/\(429\)/.test(err.message) || /rate.?limit/i.test(err.message)));
       opts?.onWait?.(waitMs, n, rateLimited);
       await sleep(waitMs);

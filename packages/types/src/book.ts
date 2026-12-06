@@ -276,6 +276,8 @@ export type BookCard = {
   fanficUpdateAvailable?: boolean;
   /** True when a Pull replaced the EPUB and the viewer has not opened it in the web reader yet. */
   fanficNewContentUnread?: boolean;
+  /** Client-only: library light-check is in progress for this watched book. */
+  fanficChecking?: boolean;
 };
 
 export type BookDetailFile = {

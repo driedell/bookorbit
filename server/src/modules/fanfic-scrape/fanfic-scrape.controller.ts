@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Param, ParseIntPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post } from '@nestjs/common';
 import { Permission } from '@bookorbit/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -28,10 +28,16 @@ export class FanficScrapeController {
     return this.scrape.checkNow(bookId, user);
   }
 
-  @Post('libraries/:libraryId/fanfic-watch/check')
-  @HttpCode(HttpStatus.OK)
+  @Get('libraries/:libraryId/fanfic-watch/check')
   @RequireLibraryAccess('viewer')
-  checkLibrary(@Param('libraryId', ParseIntPipe) libraryId: number, @CurrentUser() user: RequestUser) {
-    return this.scrape.checkLibrary(libraryId, user);
+  getLibraryCheck(@Param('libraryId', ParseIntPipe) libraryId: number, @CurrentUser() user: RequestUser) {
+    return this.scrape.getLibraryCheckStatus(libraryId, user);
+  }
+
+  @Post('libraries/:libraryId/fanfic-watch/check')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequireLibraryAccess('viewer')
+  startLibraryCheck(@Param('libraryId', ParseIntPipe) libraryId: number, @CurrentUser() user: RequestUser) {
+    return this.scrape.startLibraryCheck(libraryId, user);
   }
 }

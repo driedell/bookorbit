@@ -18,6 +18,7 @@ import BookTableMetadataScoreCell from './BookTableMetadataScoreCell.vue'
 import BookTableLockableCell from './BookTableLockableCell.vue'
 import BookTableBooleanCell from './BookTableBooleanCell.vue'
 import FanficUpdateBadge from '@/features/fanfic-watch/components/FanficUpdateBadge.vue'
+import { useLibraryFanficCheckingBook } from '@/features/fanfic-watch/lib/library-check-progress'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { CellType } from '@/features/book/composables/tableColumnSchema'
 
@@ -99,6 +100,13 @@ function handleToggleAllLocks() {
 const primaryFile = computed(() => props.book.files.find((file) => file.role === 'primary') ?? props.book.files[0] ?? null)
 const isAudiobook = computed(() => primaryFile.value?.format != null && FORMAT_TO_GROUP[primaryFile.value.format] === 'audio')
 const isComic = computed(() => primaryFile.value?.format != null && isComicFormat(primaryFile.value.format))
+const fanficChecking = useLibraryFanficCheckingBook(() => props.book.id)
+const fanficBadgeKind = computed(() => {
+  if (fanficChecking.value) return 'checking' as const
+  if (props.book.fanficUpdateAvailable) return 'update' as const
+  return 'downloaded' as const
+})
+const showFanficBadge = computed(() => fanficChecking.value || props.book.fanficUpdateAvailable || props.book.fanficNewContentUnread)
 </script>
 
 <template>
@@ -150,11 +158,7 @@ const isComic = computed(() => primaryFile.value?.format != null && isComicForma
         />
       </BookTableLockableCell>
     </div>
-    <FanficUpdateBadge
-      v-if="book.fanficUpdateAvailable || book.fanficNewContentUnread"
-      soft
-      :kind="book.fanficUpdateAvailable ? 'update' : 'downloaded'"
-    />
+    <FanficUpdateBadge v-if="showFanficBadge" soft :kind="fanficBadgeKind" />
   </div>
 
   <BookTableLockableCell

@@ -1,32 +1,56 @@
 <script setup lang="ts">
 import { cn } from '@/lib/utils'
-import { ref } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LoaderCircle, Telescope } from '@lucide/vue'
 import type { Library } from '@bookorbit/types'
-import { runLibraryFanficCheck } from '@/features/fanfic-watch/lib/check-library'
+import { runLibraryFanficCheck, syncLibraryFanficCheckStatus } from '@/features/fanfic-watch/lib/check-library'
+import { useLibraryFanficCheckBusy } from '@/features/fanfic-watch/lib/library-check-progress'
 import { outlineButton } from './browse-header'
 
 /**
  * Library header control: Nest light-meta detect for every Watch+Link book.
  * Flags update-available only; does not Pull or download EPUBs.
+ * Busy state follows server progress so refresh keeps "Checking".
  */
 const props = defineProps<{
   library: Pick<Library, 'id' | 'name'>
 }>()
 
 const { t } = useI18n()
-const checking = ref(false)
+const checking = useLibraryFanficCheckBusy()
+let disposed = false
+
+async function resumeIfRunning(libraryId: number) {
+  try {
+    await syncLibraryFanficCheckStatus(libraryId)
+  } catch {
+    // Mount resume is best-effort; click path still works.
+  }
+}
+
+onMounted(() => {
+  void resumeIfRunning(props.library.id)
+})
+
+onUnmounted(() => {
+  disposed = true
+})
+
+watch(
+  () => props.library.id,
+  (libraryId) => {
+    if (disposed) return
+    void resumeIfRunning(libraryId)
+  },
+)
 
 async function handleCheck() {
   if (checking.value) return
-  checking.value = true
   try {
     await runLibraryFanficCheck(props.library.id)
   } catch {
     // Toast already shown by runLibraryFanficCheck.
-  } finally {
-    checking.value = false
   }
 }
 </script>

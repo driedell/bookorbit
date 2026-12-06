@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LIGHT_META_MAX_WAIT_MS, fetchWithUpdatePoliteness } from './politeness';
+
+vi.mock('../sites/dom', () => ({
+  sleep: vi.fn(() => Promise.resolve()),
+}));
+
+describe('fetchWithUpdatePoliteness', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('caps Retry-After waits with maxWaitMs for light-meta', async () => {
+    const { sleep } = await import('../sites/dom');
+    const sleepMock = vi.mocked(sleep);
+    let attempts = 0;
+    const attempt = vi.fn(() => {
+      attempts += 1;
+      if (attempts < 3) {
+        return Promise.reject(new Error('AO3 fetch failed (429)'));
+      }
+      return Promise.resolve('ok');
+    });
+
+    const result = await fetchWithUpdatePoliteness(attempt, {
+      maxAttempts: 3,
+      maxWaitMs: LIGHT_META_MAX_WAIT_MS,
+      retryAfterMsFromError: () => 120_000,
+      isRateLimited: () => true,
+    });
+
+    expect(result).toBe('ok');
+    expect(attempt).toHaveBeenCalledTimes(3);
+    expect(sleepMock).toHaveBeenCalled();
+    for (const call of sleepMock.mock.calls) {
+      expect(call[0]).toBeLessThanOrEqual(LIGHT_META_MAX_WAIT_MS);
+    }
+  });
+
+  it('stops after maxAttempts without uncapped waits', async () => {
+    const { sleep } = await import('../sites/dom');
+    const sleepMock = vi.mocked(sleep);
+    const attempt = vi.fn(() => Promise.reject(new Error('AO3 fetch failed (429)')));
+
+    await expect(
+      fetchWithUpdatePoliteness(attempt, {
+        maxAttempts: 3,
+        maxWaitMs: LIGHT_META_MAX_WAIT_MS,
+        retryAfterMsFromError: () => 180_000,
+      }),
+    ).rejects.toThrow(/429/);
+
+    expect(attempt).toHaveBeenCalledTimes(3);
+    expect(sleepMock).toHaveBeenCalledTimes(2);
+    for (const call of sleepMock.mock.calls) {
+      expect(call[0]).toBeLessThanOrEqual(LIGHT_META_MAX_WAIT_MS);
+    }
+  });
+});

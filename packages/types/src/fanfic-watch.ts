@@ -106,3 +106,19 @@ export type FanficWatchReplaceResult = {
     percentage: number | null;
   };
 };
+
+/** Library header light-check job progress (GET/POST …/libraries/:id/fanfic-watch/check). */
+export type LibraryFanficCheckStatus = {
+  libraryId: number;
+  status: "idle" | "running" | "completed";
+  total: number;
+  checked: number;
+  updatesFound: number;
+  failed: number;
+  /** Watched books not finished yet (includes the one currently fetching). */
+  pendingBookIds: number[];
+  currentBookId: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  failures: Array<{ bookId: number; error: string }>;
+};

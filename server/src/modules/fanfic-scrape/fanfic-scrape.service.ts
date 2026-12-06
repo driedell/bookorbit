@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BookQuery } from '@bookorbit/types';
+import type { BookQuery, LibraryFanficCheckStatus } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -26,20 +26,30 @@ export interface ImportFromLinkDto {
   autoPull?: boolean;
 }
 
-export interface LibraryFanficCheckResult {
-  libraryId: number;
-  total: number;
-  checked: number;
-  updatesFound: number;
-  failed: number;
-  failures: Array<{ bookId: number; error: string }>;
+export type { LibraryFanficCheckStatus };
+
+function idleLibraryCheckStatus(libraryId: number): LibraryFanficCheckStatus {
+  return {
+    libraryId,
+    status: 'idle',
+    total: 0,
+    checked: 0,
+    updatesFound: 0,
+    failed: 0,
+    pendingBookIds: [],
+    currentBookId: null,
+    startedAt: null,
+    finishedAt: null,
+    failures: [],
+  };
 }
 
 @Injectable()
 export class FanficScrapeService {
   private readonly logger = new Logger(FanficScrapeService.name);
   private readonly pullInFlight = new Set<string>();
-  private readonly libraryCheckInFlight = new Set<string>();
+  /** In-memory library light-check jobs keyed by `userId:libraryId`. */
+  private readonly libraryChecks = new Map<string, LibraryFanficCheckStatus>();
 
   constructor(
     private readonly adapters: FanficSiteAdapterService,
@@ -164,63 +174,103 @@ export class FanficScrapeService {
     return result;
   }
 
+  /** Snapshot of the in-memory library light-check job (survives page refresh via GET). */
+  getLibraryCheckStatus(libraryId: number, user: RequestUser): LibraryFanficCheckStatus {
+    return this.libraryChecks.get(`${user.id}:${libraryId}`) ?? idleLibraryCheckStatus(libraryId);
+  }
+
   /**
-   * Library header “Check for updates”: light-meta only for every enabled Watch+Link.
-   * Flags update-available; never queues or runs Pull / EPUB download (even if auto-pull is on).
+   * Library header “Check for updates”: start (or resume reporting) a background light-meta
+   * pass for every enabled Watch+Link. Flags update-available only; never queues Pull/EPUB.
+   * Returns immediately with progress so the client can poll + show per-book Checking badges.
    */
-  async checkLibrary(libraryId: number, user: RequestUser): Promise<LibraryFanficCheckResult> {
-    const event = 'fanfic_scrape.check_library';
-    const startedAt = Date.now();
+  async startLibraryCheck(libraryId: number, user: RequestUser): Promise<LibraryFanficCheckStatus> {
     const lockKey = `${user.id}:${libraryId}`;
-    if (this.libraryCheckInFlight.has(lockKey)) {
-      throw new BadRequestException('A fanfic update check is already running for this library.');
-    }
+    const existing = this.libraryChecks.get(lockKey);
+    if (existing?.status === 'running') return existing;
 
     const library = await this.libraries.findOne(libraryId);
     if (!library) throw new NotFoundException(`Library ${libraryId} not found`);
 
-    this.libraryCheckInFlight.add(lockKey);
-    this.logger.log(`[${event}] [start] libraryId=${libraryId} userId=${user.id} - library light check started`);
+    const { items } = await this.fanficWatch.list(user, { enabled: true, libraryId });
+    const watches = items
+      .filter((w) => Boolean(w.sourceUrl?.trim()))
+      .sort((a, b) => sourcePollOrder(a.site) - sourcePollOrder(b.site) || a.bookId - b.bookId);
+    const pendingBookIds = watches.map((w) => w.bookId);
+    const startedAt = new Date().toISOString();
+    const status: LibraryFanficCheckStatus = {
+      libraryId,
+      status: 'running',
+      total: watches.length,
+      checked: 0,
+      updatesFound: 0,
+      failed: 0,
+      pendingBookIds: [...pendingBookIds],
+      currentBookId: pendingBookIds[0] ?? null,
+      startedAt,
+      finishedAt: null,
+      failures: [],
+    };
+    this.libraryChecks.set(lockKey, status);
 
-    try {
-      const { items } = await this.fanficWatch.list(user, { enabled: true, libraryId });
-      const watches = items
-        .filter((w) => Boolean(w.sourceUrl?.trim()))
-        .sort((a, b) => sourcePollOrder(a.site) - sourcePollOrder(b.site) || a.bookId - b.bookId);
-
-      let checked = 0;
-      let updatesFound = 0;
-      let failed = 0;
-      const failures: Array<{ bookId: number; error: string }> = [];
-
-      for (let i = 0; i < watches.length; i++) {
-        const watch = watches[i]!;
-        try {
-          const result = await this.checkLightOnly(watch.bookId, user);
-          checked += 1;
-          if (result.updateAvailable) updatesFound += 1;
-        } catch (error) {
-          failed += 1;
-          if (failures.length < 10) {
-            failures.push({
-              bookId: watch.bookId,
-              error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
-            });
-          }
-          this.logger.warn(
-            `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
-          );
-        }
-        if (i < watches.length - 1) await gapBeforeNextFetch();
-      }
-
-      this.logger.log(
-        `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${watches.length} checked=${checked} updatesFound=${updatesFound} failed=${failed} durationMs=${Date.now() - startedAt} - library light check completed`,
+    void this.runLibraryCheck(libraryId, user, lockKey, watches).catch((error) => {
+      this.logger.error(
+        `[fanfic_scrape.check_library] [fail] libraryId=${libraryId} userId=${user.id} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check crashed`,
       );
-      return { libraryId, total: watches.length, checked, updatesFound, failed, failures };
-    } finally {
-      this.libraryCheckInFlight.delete(lockKey);
+      const current = this.libraryChecks.get(lockKey);
+      if (current && current.status === 'running') {
+        current.status = 'completed';
+        current.finishedAt = new Date().toISOString();
+        current.pendingBookIds = [];
+        current.currentBookId = null;
+      }
+    });
+
+    return status;
+  }
+
+  private async runLibraryCheck(libraryId: number, user: RequestUser, lockKey: string, watches: Array<{ bookId: number }>): Promise<void> {
+    const event = 'fanfic_scrape.check_library';
+    const wallStarted = Date.now();
+    this.logger.log(`[${event}] [start] libraryId=${libraryId} userId=${user.id} total=${watches.length} - library light check started`);
+
+    const status = this.libraryChecks.get(lockKey);
+    if (!status) return;
+
+    for (let i = 0; i < watches.length; i++) {
+      const watch = watches[i]!;
+      status.currentBookId = watch.bookId;
+      // Include the book currently fetching so the client can show a Checking badge.
+      status.pendingBookIds = watches.slice(i).map((w) => w.bookId);
+      try {
+        const result = await this.checkLightOnly(watch.bookId, user);
+        status.checked += 1;
+        if (result.updateAvailable) status.updatesFound += 1;
+      } catch (error) {
+        status.failed += 1;
+        if (status.failures.length < 10) {
+          status.failures.push({
+            bookId: watch.bookId,
+            error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+          });
+        }
+        this.logger.warn(
+          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
+        );
+      }
+      // Drop this book from Checking immediately; remaining ids keep their badges.
+      status.pendingBookIds = watches.slice(i + 1).map((w) => w.bookId);
+      status.currentBookId = watches[i + 1]?.bookId ?? null;
+      if (i < watches.length - 1) await gapBeforeNextFetch();
     }
+
+    status.status = 'completed';
+    status.pendingBookIds = [];
+    status.currentBookId = null;
+    status.finishedAt = new Date().toISOString();
+    this.logger.log(
+      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} durationMs=${Date.now() - wallStarted} - library light check completed`,
+    );
   }
 
   /** Light-meta detect only: set update-available flags; never queue Nest Pull. */

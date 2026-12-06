@@ -37,6 +37,7 @@ import {
   TriangleAlert,
 } from '@lucide/vue'
 import FanficUpdateBadge from '@/features/fanfic-watch/components/FanficUpdateBadge.vue'
+import { useLibraryFanficCheckingBook } from '@/features/fanfic-watch/lib/library-check-progress'
 import { requestFanficPull } from '@/features/fanfic-watch/lib/request-pull'
 import { useBookStatus, STATUS_ICONS, STATUS_COLORS } from '../composables/useBookStatus'
 import type { ReadStatus } from '@bookorbit/types'
@@ -97,6 +98,15 @@ const emit = defineEmits<{
 
 const authorLine = computed(() => props.book.authors.join(', ') || null)
 const authorQuery = computed(() => props.book.authors[0] ?? null)
+const fanficChecking = useLibraryFanficCheckingBook(() => props.book.id)
+const fanficBadgeKind = computed(() => {
+  if (fanficChecking.value) return 'checking' as const
+  if (props.book.fanficUpdateAvailable) return 'update' as const
+  return 'downloaded' as const
+})
+const showFanficBadge = computed(
+  () => (fanficChecking.value || props.book.fanficUpdateAvailable || props.book.fanficNewContentUnread) && !props.selectionMode,
+)
 
 // Card files arrive in edition order, so the first entry is the primary edition.
 const formatEntries = computed(() => bookFormatEntries(props.book.files))
@@ -770,8 +780,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </span>
           </div>
 
-          <div v-else-if="(book.fanficUpdateAvailable || book.fanficNewContentUnread) && !selectionMode" class="absolute top-1.5 right-1.5 z-20">
-            <FanficUpdateBadge :kind="book.fanficUpdateAvailable ? 'update' : 'downloaded'" />
+          <div v-else-if="showFanficBadge" class="absolute top-1.5 right-1.5 z-20">
+            <FanficUpdateBadge :kind="fanficBadgeKind" />
           </div>
 
           <!-- Refresh spinner overlay -->
