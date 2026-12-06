@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { CheckCheck, CheckCircle2, FileUp, Loader2, PackageOpen, Plus, RotateCcw, Upload, X, XCircle } from '@lucide/vue'
+import { CheckCheck, CheckCircle2, FileUp, Link2, Loader2, PackageOpen, Plus, RotateCcw, Upload, X, XCircle } from '@lucide/vue'
 import { Permission, type BookDockUploadTarget } from '@bookorbit/types'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
@@ -14,6 +14,8 @@ import { emitLibraryUploadCompleted } from '../composables/useLibraryUploadEvent
 import { useBookDestination } from '../composables/useBookDestination'
 import BookDestinationFields from './BookDestinationFields.vue'
 import { formatBytes } from '@/lib/formatting'
+import { apiJson, jsonBody } from '@/lib/api-json'
+import { toast } from 'vue-sonner'
 const props = defineProps<{
   libraryId?: number
 }>()
@@ -31,6 +33,70 @@ const { maxUploadSizeMb } = useAppInfo()
 
 const isDragging = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const fanficLinkUrl = ref('')
+const fanficLinkError = ref<string | null>(null)
+const fanficImporting = ref(false)
+const fanficWatchDefault = ref(true)
+
+const SUPPORTED_FANFIC_HOSTS = ['archiveofourown.org', 'fanfiction.net', 'm.fanfiction.net', 'wattpad.com'] as const
+
+function isSupportedFanficUrl(raw: string): boolean {
+  try {
+    const host = new URL(raw.trim()).hostname.replace(/^www\./, '').toLowerCase()
+    return SUPPORTED_FANFIC_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))
+  } catch {
+    return false
+  }
+}
+
+function onFanficLinkEnter(e: KeyboardEvent) {
+  e.preventDefault()
+  void handleFanficImport()
+}
+
+async function handleFanficImport() {
+  const libraryId = selectedLibraryId.value
+  if (!hasDestination.value || libraryId === null || fanficImporting.value) return
+  const url = fanficLinkUrl.value.trim()
+  fanficLinkError.value = null
+  if (!url) {
+    fanficLinkError.value = t('library.upload.fanficImport.failed')
+    return
+  }
+  if (!isSupportedFanficUrl(url)) {
+    fanficLinkError.value = t('library.upload.fanficImport.unsupported')
+    return
+  }
+  fanficImporting.value = true
+  try {
+    const result = await apiJson<{ bookId: number }>(
+      `/api/v1/libraries/${libraryId}/fanfic-import`,
+      jsonBody('POST', {
+        url,
+        folderId: selectedFolderId.value ?? undefined,
+        enableWatch: fanficWatchDefault.value,
+        autoPull: false,
+      }),
+      'library.upload.fanficImport.failed',
+    )
+    toast.success(t('library.upload.fanficImport.success', { bookId: result.bookId }))
+    emitLibraryUploadCompleted({
+      libraryId,
+      uploadedBookIds: [result.bookId],
+      uploadedCount: 1,
+      failedCount: 0,
+      attemptedCount: 1,
+    })
+    emit('uploaded', [result.bookId])
+    fanficLinkUrl.value = ''
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : t('library.upload.fanficImport.failed')
+    fanficLinkError.value = msg
+    toast.error(msg)
+  } finally {
+    fanficImporting.value = false
+  }
+}
 
 const {
   files,
@@ -301,6 +367,43 @@ function formatPillClass(filename: string): string {
                 {{ t('library.upload.dropzone.hint', { formats: SUPPORTED_FORMATS.join(', '), size: maxUploadSizeMb }) }}
               </p>
             </div>
+          </div>
+
+          <!-- Import from Link (fanfic sites) -->
+          <div
+            v-if="!hasFiles"
+            class="rounded-lg border border-border bg-muted/20 p-4 flex flex-col gap-3"
+            data-testid="library-upload-fanfic-import"
+          >
+            <div class="flex items-center gap-2">
+              <Link2 class="size-4 text-primary shrink-0" aria-hidden="true" />
+              <p class="text-sm font-medium text-foreground">{{ t('library.upload.fanficImport.title') }}</p>
+            </div>
+            <p class="text-xs text-muted-foreground">{{ t('library.upload.fanficImport.help') }}</p>
+            <input
+              v-model="fanficLinkUrl"
+              type="url"
+              class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              :placeholder="t('library.upload.fanficImport.placeholder')"
+              :disabled="fanficImporting || !hasDestination"
+              data-testid="library-upload-fanfic-url"
+              @keydown.enter="onFanficLinkEnter"
+            />
+            <label class="flex items-center gap-2 text-xs text-foreground">
+              <input v-model="fanficWatchDefault" type="checkbox" class="rounded border-input" :disabled="fanficImporting" />
+              {{ t('library.upload.fanficImport.watchDefault') }}
+            </label>
+            <p v-if="fanficLinkError" class="text-xs text-destructive" data-testid="library-upload-fanfic-error">{{ fanficLinkError }}</p>
+            <button
+              type="button"
+              class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              :disabled="fanficImporting || !hasDestination || !fanficLinkUrl.trim()"
+              data-testid="library-upload-fanfic-submit"
+              @click="handleFanficImport"
+            >
+              <Loader2 v-if="fanficImporting" class="size-4 animate-spin" aria-hidden="true" />
+              {{ fanficImporting ? t('library.upload.fanficImport.importing') : t('library.upload.fanficImport.import') }}
+            </button>
           </div>
 
           <!-- Compact strip (files queued) -->

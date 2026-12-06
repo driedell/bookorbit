@@ -255,10 +255,12 @@ const {
   pullProgressTotal: fanficPullProgressTotal,
   saving: fanficWatchSaving,
   pulling: fanficPulling,
+  checking: fanficChecking,
   dismissing: fanficDismissing,
   setEnabled: setFanficWatchEnabled,
   setAutoPull: setFanficAutoPull,
   requestPull: requestFanficPull,
+  checkNow: checkFanficNow,
   dismissUpdate: dismissFanficUpdate,
 } = useFanficWatch(bookRef, {
   onPullCompleted: (watch) => {
@@ -294,6 +296,16 @@ async function handleFanficPullUpdate() {
     toast.success(t('fanficWatch.pullRequestedToast'))
   } catch {
     toast.error(t('fanficWatch.pullFailed'))
+  }
+}
+
+async function handleFanficCheckNow() {
+  try {
+    const watch = await checkFanficNow()
+    emit('saved', { ...props.book, fanficWatch: watch })
+    toast.success(watch.updateAvailable ? t('fanficWatch.checkUpdateToast') : t('fanficWatch.checkOkToast'))
+  } catch {
+    toast.error(t('fanficWatch.checkFailed'))
   }
 }
 
@@ -2060,10 +2072,12 @@ watch(
           :pull-progress-total="fanficPullProgressTotal"
           :saving="fanficWatchSaving"
           :pulling="fanficPulling"
+          :checking="fanficChecking"
           :dismissing="fanficDismissing"
           @toggle="handleFanficWatchToggle"
           @toggle-auto-pull="handleFanficAutoPullToggle"
           @pull="handleFanficPullUpdate"
+          @check="handleFanficCheckNow"
           @dismiss="handleFanficDismiss"
         />
       </div>

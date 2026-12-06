@@ -15347,6 +15347,17 @@
         "sendEmpty": "Send to {library} dock",
         "notAllowed": "{library} does not take {format}",
         "refusedCount": "{count, plural, one {# file cannot be added to {library}} other {# files cannot be added to {library}}}"
+      },
+      "fanficImport": {
+        "title": "Import from Link",
+        "help": "Paste a work URL from Archive of Our Own (AO3), FanFiction.net, or Wattpad. Other sites are not supported.",
+        "placeholder": "https://archiveofourown.org/works/…",
+        "unsupported": "That URL is not supported. Use Archive of Our Own (AO3), FanFiction.net, or Wattpad.",
+        "import": "Import",
+        "importing": "Importing…",
+        "success": "Imported book {bookId}.",
+        "failed": "Could not import from that link.",
+        "watchDefault": "Watch for updates after import"
       }
     }
   },
@@ -20707,14 +20718,14 @@
     "newContentDownloaded": "New content downloaded: open the book in the reader when you are ready.",
     "pullUpdate": "Pull update",
     "pulling": "Pulling…",
-    "pullPending": "Waiting for extension",
-    "pullInProgress": "Pull in progress. Keep the BookOrbit extension available.",
+    "pullPending": "Pull in progress",
+    "pullInProgress": "Pull in progress on the server.",
     "dismiss": "Dismiss",
     "badge": "Update",
     "badgeDownloaded": "Ready",
     "enabledToast": "Watching for updates",
     "disabledToast": "Stopped watching",
-    "pullRequestedToast": "Pull requested. Keep the BookOrbit extension available to finish.",
+    "pullRequestedToast": "Pull started. BookOrbit is downloading the update.",
     "pullCompletedToast": "Pull finished. New content is ready to read.",
     "dismissedToast": "Update dismissed",
     "bookPerFileWarning": "Pull update needs a book-per-folder library so reading progress can be preserved.",
@@ -20740,6 +20751,11 @@
       "metadata": "Refreshing metadata…",
       "done": "Finishing…",
       "error": "Pull failed. Try again or check the extension."
-    }
+    },
+    "checkNow": "Check for updates",
+    "checking": "Checking…",
+    "checkFailed": "Could not check for updates.",
+    "checkOkToast": "No new chapters.",
+    "checkUpdateToast": "Update available."
   }
 }

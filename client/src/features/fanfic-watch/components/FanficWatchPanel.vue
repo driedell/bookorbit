@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, EyeOff, ExternalLink, Loader2 } from '@lucide/vue'
+import { Download, EyeOff, ExternalLink, Loader2, RefreshCw } from '@lucide/vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const props = defineProps<{
@@ -22,6 +22,7 @@ const props = defineProps<{
   pullProgressTotal?: number | null
   saving: boolean
   pulling: boolean
+  checking?: boolean
   dismissing: boolean
   idSuffix?: string
 }>()
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   toggle: [enabled: boolean]
   toggleAutoPull: [autoPull: boolean]
   pull: []
+  check: []
   dismiss: []
 }>()
 
@@ -78,6 +80,10 @@ function handlePullUpdate() {
   emit('pull')
 }
 
+function handleCheckNow() {
+  emit('check')
+}
+
 function handleDismiss() {
   emit('dismiss')
 }
@@ -116,6 +122,18 @@ function handleDismiss() {
         />
         <label :for="autoPullId" class="text-xs text-foreground">{{ t('fanficWatch.autoPull') }}</label>
       </div>
+      <button
+        v-if="enabled && !pullUnsupported"
+        type="button"
+        class="inline-flex h-7 items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-xs hover:bg-muted disabled:opacity-50"
+        :disabled="saving || busy || checking"
+        data-testid="fanfic-check-now"
+        @click="handleCheckNow"
+      >
+        <Loader2 v-if="checking" class="size-3.5 animate-spin" aria-hidden="true" />
+        <RefreshCw v-else class="size-3.5" aria-hidden="true" />
+        {{ checking ? t('fanficWatch.checking') : t('fanficWatch.checkNow') }}
+      </button>
     </div>
 
     <p v-if="pullUnsupported" class="basis-full text-xs text-amber-600 dark:text-amber-400">

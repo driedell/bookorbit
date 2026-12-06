@@ -43,6 +43,7 @@ import { CbzModule } from './modules/reader/cbz/cbz.module';
 import { DjvuModule } from './modules/reader/djvu/djvu.module';
 import { BookmarkModule } from './modules/bookmark/bookmark.module';
 import { FanficWatchModule } from './modules/fanfic-watch/fanfic-watch.module';
+import { FanficScrapeModule } from './modules/fanfic-scrape/fanfic-scrape.module';
 import { BookJournalModule } from './modules/book-journal/book-journal.module';
 import { NotebookModule } from './modules/notebook/notebook.module';
 import { BookModule } from './modules/book/book.module';
@@ -198,6 +199,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     OpdsModule,
     BookmarkModule,
     FanficWatchModule,
+    FanficScrapeModule,
     BookJournalModule,
     AnnotationModule,
     NotebookModule,

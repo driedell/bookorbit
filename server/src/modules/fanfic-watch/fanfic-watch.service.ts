@@ -291,6 +291,10 @@ export class FanficWatchService {
         this.bookChanges?.notify({ userId: user.id });
       }
 
+      if (shouldAutoQueuePull) {
+        this.scheduleServerPull(bookId, user);
+      }
+
       this.logger.log(
         `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=true notified=${shouldNotify} autoQueuedPull=${shouldAutoQueuePull} clientUnchanged=${dto.unchanged === true} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
       );
@@ -320,11 +324,29 @@ export class FanficWatchService {
       pullProgressPercent: null,
       pullProgressCurrent: null,
       pullProgressTotal: null,
-      pullProgressMode: null,
+      pullProgressMode: 'server',
       pullProgressAt: now,
     });
     const watch = this.toWatch(row, placement);
+    // Nest owns Pull scrape/EPUB/replace; Chrome extension is optional fallback only.
+    this.scheduleServerPull(bookId, user);
     return { watch, sourceUrl: row.sourceUrl, bookId };
+  }
+
+  private scheduleServerPull(bookId: number, user: RequestUser): void {
+    try {
+      // Lazy resolve avoids circular constructor DI with FanficScrapeModule.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { FanficScrapeService } = require('../fanfic-scrape/fanfic-scrape.service') as {
+        FanficScrapeService: new (...args: never[]) => { scheduleServerPull: (bookId: number, user: RequestUser) => void };
+      };
+      const scrape = this.moduleRef.get(FanficScrapeService, { strict: false });
+      scrape?.scheduleServerPull(bookId, user);
+    } catch (error) {
+      this.logger.warn(
+        `[fanfic_watch.pull] [fail] bookId=${bookId} userId=${user.id} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - could not schedule server pull`,
+      );
+    }
   }
 
   async reportPullProgress(

@@ -269,7 +269,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
         'fanficWatch.pullFailed',
       )
       watchState.value = result.watch
-      // Quiet wake (extension 0.3.23+): FANFIC_PULL_UPDATE by bookId; drain is bridge fallback.
+      // Optional extension wake (legacy fallback). Nest owns scrape/EPUB/replace.
       wakeExtensionPullUpdate({
         bookId: book.value.id,
         linkUrl: result.watch.sourceUrl ?? linkUrl.value,
@@ -282,6 +282,26 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
       throw err
     } finally {
       pulling.value = false
+    }
+  }
+
+  const checking = ref(false)
+  async function checkNow(): Promise<FanficWatch> {
+    if (!enabled.value || checking.value || pullUnsupported.value) {
+      throw new Error('Check unavailable')
+    }
+    checking.value = true
+    error.value = null
+    try {
+      const result = await apiJson<FanficWatch>(`/api/v1/books/${book.value.id}/fanfic-watch/check`, { method: 'POST' }, 'fanficWatch.checkFailed')
+      watchState.value = result
+      nudgeFanficUpdateBadgeRefresh()
+      return result
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : 'Failed to check for updates'
+      throw err
+    } finally {
+      checking.value = false
     }
   }
 
@@ -328,11 +348,13 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     pullElapsedMs,
     saving,
     pulling,
+    checking,
     dismissing,
     error,
     setEnabled,
     setAutoPull,
     requestPull,
+    checkNow,
     dismissUpdate,
     refreshWatch,
   }

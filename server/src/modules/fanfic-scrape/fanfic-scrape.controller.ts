@@ -1,0 +1,30 @@
+import { Body, Controller, HttpCode, HttpStatus, Param, ParseIntPipe, Post } from '@nestjs/common';
+import { Permission } from '@bookorbit/types';
+
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireLibraryAccess } from '../../common/decorators/require-library-access.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { ResolvesMergedBook } from '../../common/decorators/resolves-merged-book.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { ImportFromLinkDto } from './dto/import-from-link.dto';
+import { FanficScrapeService } from './fanfic-scrape.service';
+
+@Controller()
+export class FanficScrapeController {
+  constructor(private readonly scrape: FanficScrapeService) {}
+
+  @Post('libraries/:libraryId/fanfic-import')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(Permission.LibraryUpload)
+  @RequireLibraryAccess('editor')
+  importFromLink(@Param('libraryId', ParseIntPipe) libraryId: number, @Body() dto: ImportFromLinkDto, @CurrentUser() user: RequestUser) {
+    return this.scrape.importFromLink(libraryId, dto, user);
+  }
+
+  @ResolvesMergedBook({ params: ['bookId'] })
+  @Post('books/:bookId/fanfic-watch/check')
+  @HttpCode(HttpStatus.OK)
+  checkNow(@Param('bookId', ParseIntPipe) bookId: number, @CurrentUser() user: RequestUser) {
+    return this.scrape.checkNow(bookId, user);
+  }
+}
