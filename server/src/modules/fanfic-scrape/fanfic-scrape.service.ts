@@ -11,8 +11,10 @@ import { BookService } from '../book/book.service';
 import { FanficWatchService } from '../fanfic-watch/fanfic-watch.service';
 import { LibraryService } from '../library/library.service';
 import { UploadService } from '../upload/upload.service';
+import { ao3NavigateUrl } from './ao3/fetch-url';
 import { buildAssistedWorkSnapshot } from './assisted/build-assisted-snapshot';
 import type { AssistedFanficImportDto } from './dto/assisted-import.dto';
+import type { AssistedLightMetaDto } from './dto/assisted-light-meta.dto';
 import type { ImportFromLinkDto } from './dto/import-from-link.dto';
 import { buildEpub, type EpubBuildResult } from './epub/builder';
 import { FANFIC_DETECT_BATCH_SIZE } from './fanfic-detect.schedule';
@@ -27,6 +29,7 @@ import { canonicalizeFanficUrl } from './sites/canonical-url';
 import { sleep } from './sites/dom';
 import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot } from './sites/types';
+import { lightMetaFromAo3Html } from './update/ao3-light-html';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
 import {
   LIGHT_META_AO3_429_RETRIES,
@@ -55,6 +58,7 @@ function idleLibraryCheckStatus(libraryId: number): LibraryFanficCheckStatus {
     startedAt: null,
     finishedAt: null,
     failures: [],
+    assistNeeded: [],
   };
 }
 
@@ -242,6 +246,7 @@ export class FanficScrapeService {
       startedAt,
       finishedAt: null,
       failures: [],
+      assistNeeded: [],
     };
     this.libraryChecks.set(lockKey, status);
 
@@ -304,8 +309,13 @@ export class FanficScrapeService {
             error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
           });
         }
+        const sourceUrl = watch.sourceUrl?.trim() ?? '';
+        const needsAssist = Boolean(isAo3 && sourceUrl && this.isAo3AssistableFailure(error));
+        if (needsAssist) {
+          status.assistNeeded.push({ bookId: watch.bookId, sourceUrl, site: 'ao3' });
+        }
         this.logger.warn(
-          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
+          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" assistNeeded=${needsAssist} - library light check item failed`,
         );
       }
       // Drop this book from Checking immediately; remaining ids keep their badges.
@@ -319,7 +329,7 @@ export class FanficScrapeService {
     status.currentBookId = null;
     status.finishedAt = new Date().toISOString();
     this.logger.log(
-      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} durationMs=${Date.now() - wallStarted} - library light check completed`,
+      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} assistNeeded=${status.assistNeeded.length} durationMs=${Date.now() - wallStarted} - library light check completed`,
     );
   }
 
@@ -375,6 +385,14 @@ export class FanficScrapeService {
     if (/aborted due to timeout|TimeoutError|The operation was aborted/i.test(message)) return true;
     if (/bot servers are currently overloaded/i.test(message)) return true;
     return false;
+  }
+
+  /** AO3 Scan failures where the extension can retry with the user's browser cookies. */
+  private isAo3AssistableFailure(error: unknown): boolean {
+    if (this.isAo3RateLimitedError(error)) return true;
+    if (this.isHardAo3LightFailure(error)) return true;
+    const message = error instanceof Error ? error.message : String(error);
+    return /ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|fetch failed|network|unreachable|getaddrinfo/i.test(message);
   }
 
   private retryAfterMsFromError(error: unknown): number | undefined {
@@ -467,6 +485,62 @@ export class FanficScrapeService {
       `[${event}] [end] batches=${batch} checked=${checked} updatesFound=${updatesFound} failed=${failed} durationMs=${Date.now() - wallStarted} - scheduled detect batch loop completed`,
     );
     return { checked, updatesFound, failed };
+  }
+
+  /**
+   * Browser-assisted AO3 light-meta: extension posts navigate/work HTML with user cookies.
+   * Nest parses chapter count and runs report-update (library Scan: no auto-pull queue).
+   */
+  async reportAssistedLightMeta(bookId: number, dto: AssistedLightMetaDto, user: RequestUser) {
+    const event = 'fanfic_scrape.assisted_light_meta';
+    const startedAt = Date.now();
+    const url = dto.url?.trim() ?? '';
+    this.logger.log(
+      `[${event}] [start] bookId=${bookId} userId=${user.id} url="${sanitizeLogValue(url)}" htmlChars=${dto.html?.length ?? 0} - assisted light meta started`,
+    );
+
+    try {
+      const watch = await this.fanficWatch.getForBook(bookId, user);
+      if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
+
+      if (!url) throw new BadRequestException('URL is required.');
+      if (!/archiveofourown\.org/i.test(url)) {
+        throw new BadRequestException('Browser-assisted light-meta currently supports Archive of Our Own only.');
+      }
+
+      let meta;
+      try {
+        meta = lightMetaFromAo3Html(dto.html, url);
+      } catch (parseError) {
+        throw new BadRequestException(parseError instanceof Error ? parseError.message : 'Could not parse AO3 light-meta HTML.');
+      }
+      if (!meta.chapterCount || meta.chapterCount < 1) {
+        throw new BadRequestException('Assisted AO3 HTML did not include a usable chapter count.');
+      }
+
+      const result = await this.fanficWatch.reportUpdate(
+        bookId,
+        user,
+        {
+          chapterCount: meta.chapterCount,
+          wordCount: meta.wordCount,
+          updatedAt: toBookOrbitUpdatedAt(meta.updatedAt) ?? undefined,
+          site: 'ao3',
+          unchanged: !isUpdateAvailable(meta, watch),
+        },
+        { queueAutoPull: false },
+      );
+
+      this.logger.log(
+        `[${event}] [end] bookId=${bookId} userId=${user.id} chapterCount=${meta.chapterCount} updateAvailable=${result.updateAvailable} navigateHint="${sanitizeLogValue(ao3NavigateUrl(url))}" durationMs=${Date.now() - startedAt} - assisted light meta completed`,
+      );
+      return result;
+    } catch (error) {
+      this.logger.warn(
+        `[${event}] [fail] bookId=${bookId} userId=${user.id} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - assisted light meta failed`,
+      );
+      throw error;
+    }
   }
 
   /**

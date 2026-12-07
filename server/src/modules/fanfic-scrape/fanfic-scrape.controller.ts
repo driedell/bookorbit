@@ -8,6 +8,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import { ResolvesMergedBook } from '../../common/decorators/resolves-merged-book.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ASSISTED_IMPORT_BODY_LIMIT_BYTES, AssistedFanficImportDto } from './dto/assisted-import.dto';
+import { ASSISTED_LIGHT_META_BODY_LIMIT_BYTES, AssistedLightMetaDto } from './dto/assisted-light-meta.dto';
 import { ImportFromLinkDto } from './dto/import-from-link.dto';
 import { FanficScrapeService } from './fanfic-scrape.service';
 
@@ -41,6 +42,18 @@ export class FanficScrapeController {
   @HttpCode(HttpStatus.OK)
   checkNow(@Param('bookId', ParseIntPipe) bookId: number, @CurrentUser() user: RequestUser) {
     return this.scrape.checkNow(bookId, user);
+  }
+
+  /**
+   * Browser-assisted AO3 light-meta after Nest Scan hits 429/timeout.
+   * Extension posts navigate/work HTML; Nest parses + report-update.
+   */
+  @ResolvesMergedBook({ params: ['bookId'] })
+  @Post('books/:bookId/fanfic-watch/assisted-light-meta')
+  @HttpCode(HttpStatus.OK)
+  @RouteConfig({ bodyLimit: ASSISTED_LIGHT_META_BODY_LIMIT_BYTES })
+  assistedLightMeta(@Param('bookId', ParseIntPipe) bookId: number, @Body() dto: AssistedLightMetaDto, @CurrentUser() user: RequestUser) {
+    return this.scrape.reportAssistedLightMeta(bookId, dto, user);
   }
 
   @Get('libraries/:libraryId/fanfic-watch/check')

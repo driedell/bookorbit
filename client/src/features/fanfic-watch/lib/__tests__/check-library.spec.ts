@@ -3,6 +3,7 @@ import type { LibraryFanficCheckStatus } from '@bookorbit/types'
 
 const apiJson = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const nudgeFanficUpdateBadgeRefresh = vi.fn<() => void>()
+const wakeExtensionAssistLightMeta = vi.fn<(...args: unknown[]) => boolean>()
 const toastSuccess = vi.fn<(...args: unknown[]) => void>()
 const toastMessage = vi.fn<(...args: unknown[]) => void>()
 const toastError = vi.fn<(...args: unknown[]) => void>()
@@ -16,6 +17,7 @@ vi.mock('@/lib/api-json', () => ({
   },
 }))
 vi.mock('../../composables/useFanficUpdateBadgeRefresh', () => ({ nudgeFanficUpdateBadgeRefresh }))
+vi.mock('../extension-bridge', () => ({ wakeExtensionAssistLightMeta }))
 vi.mock('vue-sonner', () => ({
   toast: {
     success: (...args: unknown[]) => toastSuccess(...args),
@@ -44,6 +46,7 @@ function running(partial: Partial<LibraryFanficCheckStatus> = {}): LibraryFanfic
     startedAt: '2026-01-01T00:00:00.000Z',
     finishedAt: null,
     failures: [],
+    assistNeeded: [],
     ...partial,
   }
 }
@@ -52,6 +55,7 @@ describe('check-library', () => {
   beforeEach(() => {
     apiJson.mockReset()
     nudgeFanficUpdateBadgeRefresh.mockReset()
+    wakeExtensionAssistLightMeta.mockReset()
     toastSuccess.mockReset()
     toastMessage.mockReset()
     toastError.mockReset()
@@ -80,10 +84,31 @@ describe('check-library', () => {
     expect(result).toEqual({ libraryId: 7, total: 2, checked: 2, updatesFound: 1, failed: 0 })
     expect(apiJson).toHaveBeenCalledWith('/api/v1/libraries/7/fanfic-watch/check', { method: 'POST' }, 'components.browseHeader.fanficCheck.failed')
     expect(apiJson.mock.calls.some((call) => (call[1] as { method?: string } | undefined)?.method === 'GET')).toBe(true)
+    expect(wakeExtensionAssistLightMeta).not.toHaveBeenCalled()
     expect(nudgeFanficUpdateBadgeRefresh).toHaveBeenCalled()
     expect(toastSuccess).toHaveBeenCalledOnce()
     expect(useLibraryFanficCheckBusy().value).toBe(false)
     expect(isLibraryFanficCheckingBook(1)).toBe(false)
+  })
+
+  it('wakes extension assist when Nest returns assistNeeded', async () => {
+    const assistNeeded = [{ bookId: 2, sourceUrl: 'https://archiveofourown.org/works/1', site: 'ao3' as const }]
+    apiJson.mockResolvedValueOnce(running()).mockResolvedValueOnce({
+      ...running({
+        status: 'completed',
+        checked: 1,
+        failed: 1,
+        pendingBookIds: [],
+        currentBookId: null,
+        finishedAt: '2026-01-01T00:00:02.000Z',
+        assistNeeded,
+      }),
+    })
+    wakeExtensionAssistLightMeta.mockReturnValue(true)
+
+    const { runLibraryFanficCheck } = await import('../check-library')
+    await runLibraryFanficCheck(7)
+    expect(wakeExtensionAssistLightMeta).toHaveBeenCalledWith({ libraryId: 7, items: assistNeeded })
   })
 
   it('syncLibraryFanficCheckStatus resumes a running Nest job without toasting', async () => {

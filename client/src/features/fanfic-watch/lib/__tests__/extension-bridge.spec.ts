@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   EXTENSION_HELLO_MESSAGE_TYPE,
   EXTENSION_ID_STORAGE_KEY,
+  FANFIC_ASSIST_LIGHT_META,
   FANFIC_DRAIN_PENDING_PULLS,
   FANFIC_PULL_UPDATE,
   ensureExtensionHelloListener,
   getChromeExtensionId,
   setChromeExtensionId,
+  wakeExtensionAssistLightMeta,
   wakeExtensionPendingPullDrain,
   wakeExtensionPullUpdate,
 } from '../extension-bridge'
@@ -107,5 +109,19 @@ describe('extension-bridge', () => {
   it('no-ops when extension id is missing', () => {
     wakeExtensionPullUpdate({ bookId: 1 })
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('wakes FANFIC_ASSIST_LIGHT_META with AO3 items', () => {
+    setChromeExtensionId('ext-id')
+    const ok = wakeExtensionAssistLightMeta({
+      libraryId: 3,
+      items: [{ bookId: 9, sourceUrl: ' https://archiveofourown.org/works/1 ', site: 'ao3' }],
+    })
+    expect(ok).toBe(true)
+    expect(sendMessage.mock.calls[0]?.[1]).toEqual({
+      type: FANFIC_ASSIST_LIGHT_META,
+      libraryId: 3,
+      items: [{ bookId: 9, sourceUrl: 'https://archiveofourown.org/works/1', site: 'ao3' }],
+    })
   })
 })

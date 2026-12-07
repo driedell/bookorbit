@@ -39,5 +39,6 @@ FFN sits behind Cloudflare. Nest uses a browser-like User-Agent for FFN page fet
 
 - FicHub: one request at a time per Nest process; identify with contactable UA; honor 429
 - Light-meta: single attempt per fetch, 1.2s hang cap; on AO3 **429** during Scan/scheduled detect, pause (~15s default, honor shorter Retry-After, hard cap ~30s) and retry the same book, then continue remaining AO3 watches sequentially. Library **Scan FanFics** never skips remaining AO3 on timeout (no Ao3CircuitOpen). Scheduled detect may still circuit-skip AO3 after consecutive hard timeouts.
+- AO3 Scan **browser assist:** when Nest still fails with 429/timeout/unreachable (AO3 rarely sends `Retry-After` / `X-RateLimit-*`), the Scan status lists `assistNeeded`. BookOrbit wakes the extension (`FANFIC_ASSIST_LIGHT_META`); the extension fetches `/works/{id}/navigate` with browser cookies and posts `POST /books/:bookId/fanfic-watch/assisted-light-meta`. Nest parses chapter count and runs report-update.
 - Full FFN scrape (fallback): chapter gap + retry schedule (`ffn/fetch-polite.ts`); Cloudflare challenges fail fast
 - Library / scheduled detect: sequential per host order (AO3 → FFN → Wattpad), bounded batches

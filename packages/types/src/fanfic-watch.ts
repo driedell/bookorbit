@@ -107,6 +107,13 @@ export type FanficWatchReplaceResult = {
   };
 };
 
+/** Books Nest could not light-check; extension may fetch HTML with the user's browser session. */
+export type LibraryFanficAssistNeeded = {
+  bookId: number;
+  sourceUrl: string;
+  site: "ao3";
+};
+
 /** Library header light-check job progress (GET/POST …/libraries/:id/fanfic-watch/check). */
 export type LibraryFanficCheckStatus = {
   libraryId: number;
@@ -121,4 +128,6 @@ export type LibraryFanficCheckStatus = {
   startedAt: string | null;
   finishedAt: string | null;
   failures: Array<{ bookId: number; error: string }>;
+  /** AO3 watches that hit 429/timeout; BookOrbit wakes the extension to assist. */
+  assistNeeded: LibraryFanficAssistNeeded[];
 };

@@ -3,6 +3,7 @@ import { ApiError, apiJson } from '@/lib/api-json'
 import { nudgeFanficUpdateBadgeRefresh } from '../composables/useFanficUpdateBadgeRefresh'
 import { i18n } from '@/i18n'
 import { toast } from 'vue-sonner'
+import { wakeExtensionAssistLightMeta } from './extension-bridge'
 import { applyLibraryFanficCheckProgress, clearLibraryFanficCheckProgress, setLibraryFanficCheckBusy } from './library-check-progress'
 
 export type LibraryFanficCheckResult = {
@@ -49,6 +50,17 @@ function toResult(status: LibraryFanficCheckStatus): LibraryFanficCheckResult {
     checked: status.checked,
     updatesFound: status.updatesFound,
     failed: status.failed,
+  }
+}
+
+/** Wake the thin extension for AO3 books Nest could not light-check (429/timeout). */
+function maybeWakeAssistLightMeta(status: LibraryFanficCheckStatus): void {
+  const items = Array.isArray(status.assistNeeded) ? status.assistNeeded : []
+  if (items.length === 0) return
+  const woke = wakeExtensionAssistLightMeta({ libraryId: status.libraryId, items })
+  if (woke) {
+    // Assisted report-update is async; nudge badges shortly after wake.
+    window.setTimeout(() => nudgeFanficUpdateBadgeRefresh(), 2500)
   }
 }
 
@@ -127,6 +139,7 @@ export async function runLibraryFanficCheck(libraryId: number): Promise<LibraryF
     }
 
     const finished = await pollUntilSettled(libraryId, started)
+    maybeWakeAssistLightMeta(finished)
     nudgeFanficUpdateBadgeRefresh()
     toastLibraryCheckResult(finished)
     return toResult(finished)

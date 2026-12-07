@@ -10,6 +10,9 @@ export const FANFIC_PULL_UPDATE = 'FANFIC_PULL_UPDATE' as const
 /** Fallback wake: drain pending pulls (optional bookId scopes the queue). */
 export const FANFIC_DRAIN_PENDING_PULLS = 'FANFIC_DRAIN_PENDING_PULLS' as const
 
+/** After Scan FanFics: ask extension to fetch AO3 HTML Nest could not reach. */
+export const FANFIC_ASSIST_LIGHT_META = 'FANFIC_ASSIST_LIGHT_META' as const
+
 export type FanficPullUpdateMessage = {
   type: typeof FANFIC_PULL_UPDATE
   bookId: number
@@ -22,10 +25,27 @@ export type FanficDrainPendingPullsMessage = {
   bookId?: number
 }
 
+export type FanficAssistLightMetaItem = {
+  bookId: number
+  sourceUrl: string
+  site: 'ao3'
+}
+
+export type FanficAssistLightMetaMessage = {
+  type: typeof FANFIC_ASSIST_LIGHT_META
+  libraryId?: number
+  items: FanficAssistLightMetaItem[]
+}
+
 export type WakeExtensionPullOptions = {
   bookId: number
   linkUrl?: string | null
   libraryId?: number | null
+}
+
+export type WakeExtensionAssistLightMetaOptions = {
+  libraryId?: number | null
+  items: FanficAssistLightMetaItem[]
 }
 
 type ChromeRuntime = {
@@ -87,7 +107,7 @@ export function ensureExtensionHelloListener(): void {
   })
 }
 
-function sendExternalMessage(message: FanficPullUpdateMessage | FanficDrainPendingPullsMessage): boolean {
+function sendExternalMessage(message: FanficPullUpdateMessage | FanficDrainPendingPullsMessage | FanficAssistLightMetaMessage): boolean {
   ensureExtensionHelloListener()
   const extensionId = getChromeExtensionId()
   const runtime = chromeRuntime()
@@ -133,4 +153,26 @@ export function wakeExtensionPendingPullDrain(bookId?: number): void {
   const normalized = normalizePositiveInt(bookId)
   if (normalized != null) message.bookId = normalized
   sendExternalMessage(message)
+}
+
+/**
+ * After Scan FanFics completes with AO3 assistNeeded, ask the extension to fetch
+ * navigate/work HTML with browser cookies and POST assisted-light-meta to Nest.
+ * Fire-and-forget; badge refresh happens when Nest report-update lands.
+ */
+export function wakeExtensionAssistLightMeta(opts: WakeExtensionAssistLightMetaOptions): boolean {
+  const items = (opts.items ?? [])
+    .map((item) => {
+      const bookId = normalizePositiveInt(item.bookId)
+      const sourceUrl = typeof item.sourceUrl === 'string' ? item.sourceUrl.trim() : ''
+      if (bookId == null || !sourceUrl || item.site !== 'ao3') return null
+      return { bookId, sourceUrl, site: 'ao3' as const }
+    })
+    .filter((item): item is FanficAssistLightMetaItem => item != null)
+  if (items.length === 0) return false
+
+  const message: FanficAssistLightMetaMessage = { type: FANFIC_ASSIST_LIGHT_META, items }
+  const libraryId = normalizePositiveInt(opts.libraryId ?? undefined)
+  if (libraryId != null) message.libraryId = libraryId
+  return sendExternalMessage(message)
 }
