@@ -298,7 +298,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
       nudgeFanficUpdateBadgeRefresh()
       return result
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to check for updates'
+      error.value = err instanceof Error ? err.message : 'Failed to scan FanFics'
       throw err
     } finally {
       checking.value = false

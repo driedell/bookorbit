@@ -11,7 +11,7 @@ import { outlineButton } from './browse-header'
 /**
  * Library header control: Nest light-meta detect for every Watch+Link book.
  * Flags update-available only; does not Pull or download EPUBs.
- * Busy state follows server progress so refresh keeps "Checking".
+ * Busy state follows server progress so refresh keeps "Scanning".
  */
 const props = defineProps<{
   library: Pick<Library, 'id' | 'name'>

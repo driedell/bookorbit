@@ -209,7 +209,7 @@ export class FanficScrapeService {
   }
 
   /**
-   * Library header “Check for updates”: start (or resume reporting) a background light-meta
+   * Library header “Scan FanFics”: start (or resume reporting) a background light-meta
    * pass for every enabled Watch+Link. Flags update-available only; never queues Pull/EPUB.
    * Returns immediately with progress so the client can poll + show per-book Checking badges.
    */
