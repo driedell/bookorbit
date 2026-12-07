@@ -25,16 +25,16 @@ const testId = computed(() => {
   if (props.kind === 'downloaded') return 'fanfic-downloaded-badge'
   return 'fanfic-new-chapters-badge'
 })
-/** NEW = success green; UPDATE = warning orange (grid solid + list/table soft chips). */
+/** NEW = success green; UPDATE = bright orange (not muted --warning, which reads brown). */
 const softClass = computed(() => {
   if (props.kind === 'checking') return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-muted text-muted-foreground'
   if (props.kind === 'downloaded') return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-success/15 text-success'
-  return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-warning/15 text-warning'
+  return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-orange-500/20 text-orange-600 dark:text-orange-400'
 })
 const solidClass = computed(() => {
   if (props.kind === 'checking') return 'text-[9px] px-1.5 py-0.5 bg-muted/90 text-muted-foreground'
   if (props.kind === 'downloaded') return 'text-[9px] px-1.5 py-0.5 bg-success/95 text-success-foreground'
-  return 'text-[9px] px-1.5 py-0.5 bg-warning/95 text-warning-foreground'
+  return 'text-[9px] px-1.5 py-0.5 bg-orange-500 text-white'
 })
 </script>
 
