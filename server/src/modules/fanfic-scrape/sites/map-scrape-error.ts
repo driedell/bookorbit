@@ -9,6 +9,10 @@ function httpStatusFromError(error: unknown): number | undefined {
   return undefined;
 }
 
+function isCloudflareChallengeError(error: unknown): boolean {
+  return isFanficFetchError(error) && error.cloudflareChallenge === true;
+}
+
 /** Turn raw scrape/fetch failures into Nest HttpExceptions with a user-facing message. */
 export function mapScrapeError(error: unknown): never {
   if (error instanceof HttpException) throw error;
@@ -23,6 +27,13 @@ export function mapScrapeError(error: unknown): never {
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
+    if (isCloudflareChallengeError(error) || (status === 403 && /Just a moment|cloudflare/i.test(error instanceof Error ? error.message : ''))) {
+      throw new BadGatewayException({
+        message:
+          'FanFiction.net (or another source) is blocking this server with a Cloudflare browser check. This is not a restricted/login-only work. Try again later from a host Cloudflare allows, or import an AO3/Wattpad link.',
+        errorCode: 'FANFIC_SOURCE_CLOUDFLARE',
+      });
     }
     if (status === 403 || status === 401) {
       throw new BadRequestException({

@@ -1,5 +1,6 @@
 import { withCanonicalSourceUrl } from '../sites/canonical-url';
-import { fetchDocument, parseHtml, sleep, textContent } from '../sites/dom';
+import { fetchDocument, sleep, textContent } from '../sites/dom';
+import { isFanficFetchError } from '../sites/fetch-error';
 import { chapterProgressDetail, type ScrapeProgressFn } from '../sites/scrape-progress';
 import type { WorkChapter, WorkSnapshot } from '../sites/types';
 import { buildFfnChapterList, ffnChapterCoverageComplete, mergeFfnChapterOptions, parseFfnSelectOptions } from './chapters';
@@ -11,7 +12,6 @@ import {
   ffnRetryBackoffMs,
   ffnRetryWaitMessage,
   isFfnRateLimited,
-  parseRetryAfterMs,
 } from './fetch-polite';
 import { parseFfnMetaLine } from './meta';
 
@@ -107,24 +107,17 @@ async function fetchChapterWithRetry(url: string, chapterNum: number, onWait?: (
   let lastError: Error | undefined;
   for (let attempt = 1; attempt <= FFN_CHAPTER_ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'BookOrbitFanficScrape/1.0 (+https://github.com/bookorbit/bookorbit)' },
-      });
-      const html = await res.text();
-      if (!res.ok) {
-        throw new FfnFetchError(`Failed to fetch (${res.status}): ${url}`, {
-          status: res.status,
-          retryAfterMs: parseRetryAfterMs(res.headers.get('Retry-After')),
-        });
-      }
-      const parsed = parseHtml(html, url);
+      // Shared browser UA via fetchDocument — do not use a custom bot string (Cloudflare 403).
+      const parsed = await fetchDocument(url);
       const body = storyBodyHtml(parsed);
       if (!body.trim()) throw new FfnFetchError('empty chapter HTML');
       return { doc: parsed, html: body };
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      const status = err instanceof FfnFetchError ? err.status : undefined;
-      const retryAfterMs = err instanceof FfnFetchError ? err.retryAfterMs : undefined;
+      const status = err instanceof FfnFetchError ? err.status : isFanficFetchError(err) ? err.status : undefined;
+      const retryAfterMs = err instanceof FfnFetchError ? err.retryAfterMs : isFanficFetchError(err) ? err.retryAfterMs : undefined;
+      // Cloudflare challenges will not clear with retries; fail fast.
+      if (isFanficFetchError(err) && err.cloudflareChallenge) throw err;
       if (attempt < FFN_CHAPTER_ATTEMPTS) {
         const waitMs = ffnRetryBackoffMs(attempt, { retryAfterMs });
         onWait?.(ffnRetryWaitMessage(waitMs, chapterNum, status === 429));
