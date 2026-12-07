@@ -11,6 +11,7 @@ import { FanficFieldsService } from './fanfic-fields.service';
 import { FanficScrapeController } from './fanfic-scrape.controller';
 import { FanficScrapeService } from './fanfic-scrape.service';
 import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
+import { FicHubClient } from './fichub/fichub.client';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
     forwardRef(() => FanficWatchModule),
   ],
   controllers: [FanficScrapeController],
-  providers: [FanficSiteAdapterService, FanficFieldsService, FanficScrapeService, FanficDetectSchedulerService],
+  providers: [FicHubClient, FanficSiteAdapterService, FanficFieldsService, FanficScrapeService, FanficDetectSchedulerService],
   exports: [FanficScrapeService, FanficFieldsService, FanficSiteAdapterService],
 })
 export class FanficScrapeModule {}

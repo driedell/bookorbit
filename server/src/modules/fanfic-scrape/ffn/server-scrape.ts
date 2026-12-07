@@ -128,6 +128,18 @@ async function fetchChapterWithRetry(url: string, chapterNum: number, onWait?: (
   throw lastError || new Error(`Failed to fetch chapter: ${url}`);
 }
 
+/**
+ * Nest entry: FFN story-page metadata only (no chapter bodies).
+ * Prefer this when chapter EPUB comes from FicHub.
+ */
+export async function scrapeFfnMetadataFromUrl(pageUrl: string, onProgress?: ScrapeProgressFn): Promise<WorkSnapshot> {
+  const storyId = storyIdFromUrl(pageUrl);
+  const firstUrl = canonicalStoryUrl(storyId, 1);
+  onProgress?.('Fetching FFN story metadata…', 2);
+  const firstDoc = await fetchDocument(firstUrl);
+  return scrapeMetadataFromDoc(firstDoc, storyId);
+}
+
 /** Nest entry: scrape FFN work + chapters from a story URL (no browser tab). */
 export async function scrapeFfnWorkFromUrl(pageUrl: string, onProgress?: ScrapeProgressFn): Promise<WorkSnapshot> {
   const storyId = storyIdFromUrl(pageUrl);

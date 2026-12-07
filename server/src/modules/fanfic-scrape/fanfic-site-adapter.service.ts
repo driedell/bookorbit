@@ -3,7 +3,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { ao3NavigateUrl, withAo3FetchParams } from './ao3/fetch-url';
 import { scrapeWorkWithChaptersFromDocument } from './ao3/scrape';
-import { scrapeFfnWorkFromUrl } from './ffn/server-scrape';
+import { scrapeFfnMetadataFromUrl, scrapeFfnWorkFromUrl } from './ffn/server-scrape';
 import { SUPPORTED_FANFIC_SITES_HELP } from './metadata/desired-fields';
 import { canonicalizeFanficUrl, withCanonicalSourceUrl } from './sites/canonical-url';
 import { detectWorkPage } from './sites/detect';
@@ -85,6 +85,32 @@ export class FanficSiteAdapterService {
     } catch (error) {
       this.logger.warn(
         `[${event}] [fail] source=${source} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - light meta failed`,
+      );
+      mapScrapeError(error);
+    }
+  }
+
+  /**
+   * FFN story-page metadata only (chapter list + profile fields; no body HTML).
+   * Used when EPUB bodies come from FicHub.
+   */
+  async scrapeFfnMetadataOnly(url: string, onProgress?: ScrapeProgressFn): Promise<WorkSnapshot> {
+    const { source, fetchUrl } = this.resolveFetchUrl(url);
+    if (source !== 'ffn') {
+      throw new BadRequestException('FFN metadata scrape requires a FanFiction.net story URL.');
+    }
+    const event = 'fanfic_scrape.ffn_meta';
+    const startedAt = Date.now();
+    this.logger.log(`[${event}] [start] source=ffn url="${sanitizeLogValue(fetchUrl)}" - FFN metadata scrape started`);
+    try {
+      const snapshot = withCanonicalSourceUrl(await scrapeFfnMetadataFromUrl(fetchUrl, onProgress));
+      this.logger.log(
+        `[${event}] [end] source=ffn chapters=${snapshot.chapters.length} durationMs=${Date.now() - startedAt} - FFN metadata scrape completed`,
+      );
+      return snapshot;
+    } catch (error) {
+      this.logger.warn(
+        `[${event}] [fail] source=ffn durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - FFN metadata scrape failed`,
       );
       mapScrapeError(error);
     }

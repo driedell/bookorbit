@@ -14,12 +14,17 @@ import { UploadService } from '../upload/upload.service';
 import { buildAssistedWorkSnapshot } from './assisted/build-assisted-snapshot';
 import type { AssistedFanficImportDto } from './dto/assisted-import.dto';
 import type { ImportFromLinkDto } from './dto/import-from-link.dto';
-import { buildEpub } from './epub/builder';
+import { buildEpub, type EpubBuildResult } from './epub/builder';
 import { FANFIC_DETECT_BATCH_SIZE } from './fanfic-detect.schedule';
 import { FanficFieldsService } from './fanfic-fields.service';
 import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
+import { FicHubClient } from './fichub/fichub.client';
+import { FicHubError } from './fichub/fichub.types';
+import { snapshotFromFicHubMeta } from './fichub/snapshot-from-fichub';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
+import { canonicalizeFanficUrl } from './sites/canonical-url';
+import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot } from './sites/types';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
 import {
@@ -61,6 +66,7 @@ export class FanficScrapeService {
     private readonly adapters: FanficSiteAdapterService,
     private readonly fields: FanficFieldsService,
     private readonly uploads: UploadService,
+    private readonly fichub: FicHubClient,
     @Inject(forwardRef(() => BookService)) private readonly books: BookService,
     private readonly libraries: LibraryService,
     @Inject(forwardRef(() => FanficWatchService)) private readonly fanficWatch: FanficWatchService,
@@ -97,7 +103,7 @@ export class FanficScrapeService {
     try {
       await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'scrape', detail: 'Fetching from source…', percent: 2 });
 
-      const snapshot = await this.adapters.scrapeFullWork(sourceUrl, (detail, percent, current, total) => {
+      const onProgress: ScrapeProgressFn = (detail, percent, current, total) => {
         void this.fanficWatch
           .reportPullProgress(bookId, user, {
             stage: 'scrape',
@@ -107,10 +113,25 @@ export class FanficScrapeService {
             total: total ?? null,
           })
           .catch(() => undefined);
-      });
+      };
 
-      await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'epub', detail: 'Building EPUB…', percent: 90 });
-      const epub = await buildEpub(snapshot);
+      const { source } = this.adapters.resolveFetchUrl(sourceUrl);
+      let snapshot: WorkSnapshot;
+      let epub: EpubBuildResult;
+      if (source === 'ffn') {
+        const bundle = await this.resolveFfnWorkBundle(sourceUrl, onProgress);
+        snapshot = bundle.snapshot;
+        epub = bundle.epub;
+        await this.fanficWatch.reportPullProgress(bookId, user, {
+          stage: 'epub',
+          detail: bundle.epubSource === 'fichub' ? 'Using FicHub EPUB…' : 'Built EPUB from Nest scrape…',
+          percent: 90,
+        });
+      } else {
+        snapshot = await this.adapters.scrapeFullWork(sourceUrl, onProgress);
+        await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'epub', detail: 'Building EPUB…', percent: 90 });
+        epub = await buildEpub(snapshot);
+      }
 
       await this.fanficWatch.reportPullProgress(bookId, user, { stage: 'upload', detail: 'Replacing library file…', percent: 95 });
       const tempDir = await mkdtemp(join(tmpdir(), 'bookorbit-fanfic-pull-'));
@@ -444,11 +465,21 @@ export class FanficScrapeService {
     this.logger.log(`[${event}] [start] libraryId=${libraryId} userId=${user.id} url="${sanitizeLogValue(url)}" - import from link started`);
 
     if (!url) throw new BadRequestException('URL is required.');
-    this.adapters.requireSupportedSource(url);
+    const { source } = this.adapters.resolveFetchUrl(url);
 
     try {
-      const snapshot = await this.adapters.scrapeFullWork(url);
-      const result = await this.finalizeImportFromSnapshot(libraryId, dto, user, snapshot, { assisted: false });
+      let result;
+      if (source === 'ffn') {
+        const bundle = await this.resolveFfnWorkBundle(url);
+        result = await this.finalizeImportFromSnapshot(libraryId, dto, user, bundle.snapshot, {
+          assisted: false,
+          epub: bundle.epub,
+          epubSource: bundle.epubSource,
+        });
+      } else {
+        const snapshot = await this.adapters.scrapeFullWork(url);
+        result = await this.finalizeImportFromSnapshot(libraryId, dto, user, snapshot, { assisted: false });
+      }
       this.logger.log(
         `[${event}] [end] libraryId=${libraryId} bookId=${result.bookId} overwritten=${result.overwritten} durationMs=${Date.now() - startedAt} - import from link completed`,
       );
@@ -496,18 +527,89 @@ export class FanficScrapeService {
     }
   }
 
+  /**
+   * FFN Import/Pull: prefer FicHub EPUB bodies + Nest FFN page metadata.
+   * On FicHub failure, fall back to Nest full scrape → buildEpub (or CF → browser-assist).
+   */
+  private async resolveFfnWorkBundle(
+    url: string,
+    onProgress?: ScrapeProgressFn,
+  ): Promise<{ snapshot: WorkSnapshot; epub: EpubBuildResult; epubSource: 'fichub' | 'nest' }> {
+    const event = 'fanfic_scrape.ffn_bundle';
+    const startedAt = Date.now();
+    const fetchUrl = canonicalizeFanficUrl(url);
+    onProgress?.('Requesting FFN EPUB from FicHub…', 5);
+    this.logger.log(`[${event}] [start] url="${sanitizeLogValue(fetchUrl)}" - FFN FicHub+meta resolve started`);
+
+    try {
+      const fichub = await this.fichub.downloadEpub(fetchUrl);
+      onProgress?.('Fetching FFN story metadata…', 55);
+
+      let snapshot: WorkSnapshot;
+      try {
+        snapshot = await this.adapters.scrapeFfnMetadataOnly(fetchUrl, onProgress);
+        const warnings = [...(snapshot.scrapeWarnings ?? [])];
+        warnings.push('Chapter bodies from FicHub EPUB (metadata from FanFiction.net story page).');
+        // Prefer Nest chapter count; if FicHub reports more chapters, keep Nest list and note mismatch.
+        const fichubChapters = fichub.api.meta?.chapters;
+        if (typeof fichubChapters === 'number' && fichubChapters > 0 && fichubChapters !== snapshot.chapters.length) {
+          warnings.push(`FicHub chapter count (${fichubChapters}) differs from Nest FFN page (${snapshot.chapters.length}).`);
+        }
+        if (typeof fichub.api.meta?.words === 'number' && fichub.api.meta.words > 0 && !snapshot.wordCount) {
+          snapshot.wordCount = Math.round(fichub.api.meta.words);
+        }
+        snapshot.scrapeWarnings = warnings;
+      } catch (metaError) {
+        snapshot = snapshotFromFicHubMeta(fichub.api, fetchUrl);
+        const msg = metaError instanceof Error ? metaError.message : String(metaError);
+        snapshot.scrapeWarnings = [
+          ...(snapshot.scrapeWarnings ?? []),
+          `Nest FFN metadata scrape failed (${msg.slice(0, 160)}); used FicHub meta fields with FicHub EPUB.`,
+        ];
+        this.logger.warn(`[${event}] [start] url="${sanitizeLogValue(fetchUrl)}" metaFallback=fichub - Nest FFN meta failed; using FicHub meta`);
+      }
+
+      const epub: EpubBuildResult = {
+        buffer: fichub.buffer,
+        filename: fichub.filename,
+        sizeBytes: fichub.buffer.byteLength,
+      };
+      this.logger.log(
+        `[${event}] [end] url="${sanitizeLogValue(fetchUrl)}" epubSource=fichub chapters=${snapshot.chapters.length} bytes=${epub.sizeBytes} durationMs=${Date.now() - startedAt} - FFN FicHub bundle ready`,
+      );
+      return { snapshot, epub, epubSource: 'fichub' };
+    } catch (fichubError) {
+      const fichubMsg = fichubError instanceof Error ? fichubError.message : String(fichubError);
+      const fichubCode = fichubError instanceof FicHubError ? fichubError.code : 'upstream';
+      this.logger.warn(
+        `[${event}] [end] url="${sanitizeLogValue(fetchUrl)}" fichubCode=${fichubCode} error="${sanitizeLogValue(fichubMsg)}" durationMs=${Date.now() - startedAt} - FicHub failed; falling back to Nest FFN scrape`,
+      );
+      onProgress?.('FicHub unavailable; scraping FFN on Nest…', 10);
+      const snapshot = await this.adapters.scrapeFullWork(fetchUrl, onProgress);
+      const warnings = [...(snapshot.scrapeWarnings ?? [])];
+      warnings.push(`FicHub EPUB unavailable (${fichubCode}: ${fichubMsg.slice(0, 120)}); built EPUB from Nest FFN scrape.`);
+      snapshot.scrapeWarnings = warnings;
+      onProgress?.('Building EPUB…', 90);
+      const epub = await buildEpub(snapshot);
+      this.logger.log(
+        `[${event}] [end] url="${sanitizeLogValue(fetchUrl)}" epubSource=nest chapters=${snapshot.chapters.length} durationMs=${Date.now() - startedAt} - FFN Nest scrape fallback ready`,
+      );
+      return { snapshot, epub, epubSource: 'nest' };
+    }
+  }
+
   private async finalizeImportFromSnapshot(
     libraryId: number,
     dto: ImportFromLinkDto,
     user: RequestUser,
     snapshot: WorkSnapshot,
-    opts: { assisted: boolean },
+    opts: { assisted: boolean; epub?: EpubBuildResult; epubSource?: 'fichub' | 'nest' | 'assisted' },
   ) {
     const library = await this.libraries.findOne(libraryId);
     if (!library) throw new NotFoundException(`Library ${libraryId} not found`);
 
     const ensured = await this.fields.ensureForLibrary(libraryId, user);
-    const epub = await buildEpub(snapshot);
+    const epub = opts.epub ?? (await buildEpub(snapshot));
     const mapped = mapWorkToMetadata(snapshot, libraryId, ensured.fields);
 
     const linkField = ensured.fields.find(
