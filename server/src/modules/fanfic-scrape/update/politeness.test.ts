@@ -94,12 +94,14 @@ describe('light-meta library check budgets', () => {
 });
 
 describe('ao3LibraryRateLimitWaitMs', () => {
-  it('uses Retry-After when present and caps the wait', () => {
-    expect(ao3LibraryRateLimitWaitMs(5_000, 1)).toBe(5_000);
-    expect(ao3LibraryRateLimitWaitMs(90_000, 2)).toBe(LIGHT_META_AO3_429_MAX_WAIT_MS);
+  it('honors a short Retry-After and caps a long one', () => {
+    expect(ao3LibraryRateLimitWaitMs(5_000)).toBe(5_000);
+    expect(ao3LibraryRateLimitWaitMs(90_000)).toBe(LIGHT_META_AO3_429_MAX_WAIT_MS);
+    expect(LIGHT_META_AO3_429_MAX_WAIT_MS).toBe(30_000);
   });
 
-  it('falls back to the default pause when Retry-After is missing', () => {
-    expect(ao3LibraryRateLimitWaitMs(undefined, 1)).toBe(LIGHT_META_AO3_429_DEFAULT_WAIT_MS);
+  it('falls back to the short default pause when Retry-After is missing', () => {
+    expect(ao3LibraryRateLimitWaitMs(undefined)).toBe(LIGHT_META_AO3_429_DEFAULT_WAIT_MS);
+    expect(LIGHT_META_AO3_429_DEFAULT_WAIT_MS).toBe(15_000);
   });
 });

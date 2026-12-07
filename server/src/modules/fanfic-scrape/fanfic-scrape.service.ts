@@ -275,10 +275,7 @@ export class FanficScrapeService {
       this.logger.log(`[${event}] [end] libraryId=${libraryId} warmAo3Ms=${warmMs} - ao3 connection warm completed`);
     }
 
-    let ao3ConsecutiveFailures = 0;
-    let ao3CircuitOpen = false;
-    let ao3Skipped = 0;
-
+    // Library Scan FanFics: try every AO3 book sequentially. No Ao3CircuitOpen skip.
     for (let i = 0; i < watches.length; i++) {
       const watch = watches[i]!;
       status.currentBookId = watch.bookId;
@@ -286,62 +283,35 @@ export class FanficScrapeService {
       status.pendingBookIds = watches.slice(i).map((w) => w.bookId);
       const itemStarted = Date.now();
       const isAo3 = watch.site === 'ao3' || /archiveofourown\.org/i.test(watch.sourceUrl ?? '');
-      let didNetworkFetch = false;
 
-      if (isAo3 && ao3CircuitOpen) {
+      try {
+        const result = await this.checkLightOnlyWithAo3Pause(watch.bookId, user, {
+          watch,
+          sourceUrl: watch.sourceUrl,
+          isAo3,
+          logContext: { event, libraryId },
+        });
+        status.checked += 1;
+        if (result.updateAvailable) status.updatesFound += 1;
+        this.logger.log(
+          `[${event}] [end] libraryId=${libraryId} bookId=${watch.bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - library light check item completed`,
+        );
+      } catch (error) {
         status.failed += 1;
-        ao3Skipped += 1;
         if (status.failures.length < 10) {
-          status.failures.push({ bookId: watch.bookId, error: 'Skipped: AO3 unreachable earlier in this check.' });
+          status.failures.push({
+            bookId: watch.bookId,
+            error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+          });
         }
         this.logger.warn(
-          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 hard failures" - library light check item skipped`,
+          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
         );
-      } else {
-        didNetworkFetch = true;
-        try {
-          const result = await this.checkLightOnlyWithAo3Pause(watch.bookId, user, {
-            watch,
-            sourceUrl: watch.sourceUrl,
-            isAo3,
-            logContext: { event, libraryId },
-          });
-          status.checked += 1;
-          if (result.updateAvailable) status.updatesFound += 1;
-          if (isAo3) ao3ConsecutiveFailures = 0;
-          this.logger.log(
-            `[${event}] [end] libraryId=${libraryId} bookId=${watch.bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - library light check item completed`,
-          );
-        } catch (error) {
-          status.failed += 1;
-          if (status.failures.length < 10) {
-            status.failures.push({
-              bookId: watch.bookId,
-              error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
-            });
-          }
-          // 429 pauses/retries above; circuit only for hard AO3 failures (timeout/unreachable).
-          if (isAo3 && this.isHardAo3LightFailure(error)) {
-            ao3ConsecutiveFailures += 1;
-            if (ao3ConsecutiveFailures >= LIGHT_META_AO3_CIRCUIT_FAILURES) {
-              ao3CircuitOpen = true;
-              this.logger.warn(
-                `[${event}] [fail] libraryId=${libraryId} ao3Circuit=open consecutiveFailures=${ao3ConsecutiveFailures} - skipping remaining ao3 light checks after hard failures`,
-              );
-            }
-          } else if (isAo3) {
-            ao3ConsecutiveFailures = 0;
-          }
-          this.logger.warn(
-            `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
-          );
-        }
       }
       // Drop this book from Checking immediately; remaining ids keep their badges.
       status.pendingBookIds = watches.slice(i + 1).map((w) => w.bookId);
       status.currentBookId = watches[i + 1]?.bookId ?? null;
-      // Only pace real fetches; circuit skips must not burn the gap budget.
-      if (didNetworkFetch && i < watches.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
+      if (i < watches.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
     }
 
     status.status = 'completed';
@@ -349,7 +319,7 @@ export class FanficScrapeService {
     status.currentBookId = null;
     status.finishedAt = new Date().toISOString();
     this.logger.log(
-      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} ao3Skipped=${ao3Skipped} durationMs=${Date.now() - wallStarted} - library light check completed`,
+      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} durationMs=${Date.now() - wallStarted} - library light check completed`,
     );
   }
 
@@ -380,7 +350,7 @@ export class FanficScrapeService {
       } catch (error) {
         lastError = error;
         if (!opts.isAo3 || !this.isAo3RateLimitedError(error) || attempt >= maxAttempts) throw error;
-        const waitMs = ao3LibraryRateLimitWaitMs(this.retryAfterMsFromError(error), attempt);
+        const waitMs = ao3LibraryRateLimitWaitMs(this.retryAfterMsFromError(error));
         const libraryBit = opts.logContext.libraryId != null ? ` libraryId=${opts.logContext.libraryId}` : '';
         const userBit = opts.logContext.userId != null ? ` userId=${opts.logContext.userId}` : '';
         this.logger.warn(
