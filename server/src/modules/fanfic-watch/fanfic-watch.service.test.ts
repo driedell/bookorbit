@@ -502,6 +502,109 @@ describe('FanficWatchService.clearNewContentUnread', () => {
   });
 });
 
+describe('FanficWatchService.syncWatchesFromLinkChange', () => {
+  const user = { id: 1, isSuperuser: true, permissions: [] } as any;
+  const placement = { bookId: 28, libraryId: 1, organizationMode: 'book_per_folder', title: 'Book 28' };
+
+  it('flags update-available when Link changes to a different supported URL (does not only re-seed)', async () => {
+    const repo = {
+      listEnabledForBook: vi.fn().mockResolvedValue([
+        {
+          id: 9,
+          userId: 1,
+          bookId: 28,
+          enabled: true,
+          sourceUrl: 'https://archiveofourown.org/works/58357921',
+          site: 'ao3',
+          updateAvailable: false,
+        },
+      ]),
+      updateEnabledWatchesForBook: vi.fn().mockResolvedValue([]),
+      findByUserAndBook: vi.fn(),
+      update: vi.fn(),
+    };
+    const notifications = { notify: vi.fn().mockResolvedValue(undefined) };
+    const bookChanges = { notify: vi.fn() };
+    const service = new FanficWatchService(
+      repo as any,
+      {} as any,
+      {} as any,
+      notifications as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      bookChanges as any,
+    );
+    vi.spyOn(service as any, 'requireBook').mockResolvedValue(placement);
+    vi.spyOn(service as any, 'resolveLinkUrl').mockResolvedValue('https://archiveofourown.org/works/94638931/chapters/1');
+
+    const result = await service.syncWatchesFromLinkChange(28, user);
+
+    expect(result).toEqual({ changed: true, sourceUrl: 'https://archiveofourown.org/works/94638931' });
+    expect(repo.updateEnabledWatchesForBook).toHaveBeenCalledWith(
+      28,
+      expect.objectContaining({
+        sourceUrl: 'https://archiveofourown.org/works/94638931',
+        site: 'ao3',
+        updateAvailable: true,
+        newContentUnread: false,
+        dismissedRemoteChapterCount: null,
+      }),
+    );
+    // Must set updateAvailable explicitly — not leave baselines null for a silent re-seed.
+    expect(repo.updateEnabledWatchesForBook.mock.calls[0]![1]).not.toHaveProperty('baselineChapterCount');
+    expect(notifications.notify).toHaveBeenCalledOnce();
+    expect(bookChanges.notify).toHaveBeenCalledWith({ userId: 1 });
+  });
+
+  it('no-ops when the canonical Link URL is unchanged', async () => {
+    const repo = {
+      listEnabledForBook: vi.fn().mockResolvedValue([
+        {
+          id: 9,
+          userId: 1,
+          bookId: 28,
+          enabled: true,
+          sourceUrl: 'https://archiveofourown.org/works/94638931',
+          site: 'ao3',
+          updateAvailable: false,
+        },
+      ]),
+      updateEnabledWatchesForBook: vi.fn(),
+    };
+    const service = new FanficWatchService(repo as any, {} as any, {} as any, { notify: vi.fn() } as any, {} as any, {} as any, {} as any);
+    vi.spyOn(service as any, 'requireBook').mockResolvedValue(placement);
+    vi.spyOn(service as any, 'resolveLinkUrl').mockResolvedValue('https://archiveofourown.org/works/94638931?view_adult=true');
+
+    const result = await service.syncWatchesFromLinkChange(28, user);
+
+    expect(result.changed).toBe(false);
+    expect(repo.updateEnabledWatchesForBook).not.toHaveBeenCalled();
+  });
+
+  it('resolveLiveSourceUrl updates a stale watch.sourceUrl from Link', async () => {
+    const repo = {
+      findByUserAndBook: vi.fn().mockResolvedValue({
+        id: 9,
+        userId: 1,
+        bookId: 28,
+        enabled: true,
+        sourceUrl: 'https://archiveofourown.org/works/58357921',
+        site: 'ao3',
+      }),
+      update: vi.fn().mockResolvedValue({}),
+    };
+    const service = new FanficWatchService(repo as any, {} as any, {} as any, { notify: vi.fn() } as any, {} as any, {} as any, {} as any);
+    vi.spyOn(service as any, 'requireBook').mockResolvedValue(placement);
+    vi.spyOn(service as any, 'resolveLinkUrl').mockResolvedValue('https://archiveofourown.org/works/94638931');
+
+    const url = await service.resolveLiveSourceUrl(28, user);
+
+    expect(url).toBe('https://archiveofourown.org/works/94638931');
+    expect(repo.update).toHaveBeenCalledWith(9, expect.objectContaining({ sourceUrl: 'https://archiveofourown.org/works/94638931', site: 'ao3' }));
+  });
+});
+
 describe('FanficWatchService.upsert baselines', () => {
   it('rejects book_per_file when enabling', async () => {
     const repo = { findByUserAndBook: vi.fn(), update: vi.fn(), insert: vi.fn() };

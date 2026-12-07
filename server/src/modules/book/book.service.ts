@@ -2420,6 +2420,17 @@ export class BookService {
       this.throwIfMetadataUpdateFailpoint('beforeTransactionCommit');
     });
 
+    // After Link is committed: different supported URL → flag update-available (do not only re-seed).
+    if (dto.customMetadata !== undefined && this.fanficWatchService) {
+      await this.fanficWatchService
+        .syncWatchesFromLinkChange(id, user)
+        .catch((err: Error) =>
+          this.logger.warn(
+            `[book.update_metadata] [fail] bookId=${id} errorClass=${err.name} error="${sanitizeLogValue(err.message)}" - fanfic link sync failed`,
+          ),
+        );
+    }
+
     if (externalIds) await this.providerIdStore?.write(id, externalIds.ids, externalIds.links);
 
     if (dto.authors !== undefined) {

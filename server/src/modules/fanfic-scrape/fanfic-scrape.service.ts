@@ -84,7 +84,8 @@ export class FanficScrapeService {
 
     const watch = await this.fanficWatch.getForBook(bookId, user);
     if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
-    const sourceUrl = watch.sourceUrl;
+    // Live Link wins over a stale watch.sourceUrl (e.g. user changed Link then clicked Pull).
+    const sourceUrl = await this.fanficWatch.resolveLiveSourceUrl(bookId, user);
     if (!sourceUrl) throw new BadRequestException('Watch has no source URL.');
 
     try {
@@ -152,9 +153,10 @@ export class FanficScrapeService {
 
     const watch = await this.fanficWatch.getForBook(bookId, user);
     if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
-    if (!watch.sourceUrl) throw new BadRequestException('Watch has no source URL.');
+    const sourceUrl = await this.fanficWatch.resolveLiveSourceUrl(bookId, user);
+    if (!sourceUrl) throw new BadRequestException('Watch has no source URL.');
 
-    const meta = await this.adapters.fetchLightMeta(watch.sourceUrl);
+    const meta = await this.adapters.fetchLightMeta(sourceUrl);
     const result = await this.fanficWatch.reportUpdate(bookId, user, {
       chapterCount: meta.chapterCount,
       wordCount: meta.wordCount,
@@ -281,9 +283,10 @@ export class FanficScrapeService {
   private async checkLightOnly(bookId: number, user: RequestUser) {
     const watch = await this.fanficWatch.getForBook(bookId, user);
     if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
-    if (!watch.sourceUrl) throw new BadRequestException('Watch has no source URL.');
+    const sourceUrl = await this.fanficWatch.resolveLiveSourceUrl(bookId, user);
+    if (!sourceUrl) throw new BadRequestException('Watch has no source URL.');
 
-    const meta = await this.adapters.fetchLightMeta(watch.sourceUrl);
+    const meta = await this.adapters.fetchLightMeta(sourceUrl);
     return this.fanficWatch.reportUpdate(
       bookId,
       user,

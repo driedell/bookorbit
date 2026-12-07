@@ -21,6 +21,12 @@ export class FanficWatchRepository {
     });
   }
 
+  listEnabledForBook(bookId: number) {
+    return this.db.query.fanficWatches.findMany({
+      where: and(eq(fanficWatches.bookId, bookId), eq(fanficWatches.enabled, true)),
+    });
+  }
+
   async listForUser(
     userId: number,
     filters: {

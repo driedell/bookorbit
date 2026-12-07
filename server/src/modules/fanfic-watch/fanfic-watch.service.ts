@@ -18,6 +18,7 @@ import { NotificationService } from '../notification/notification.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { EpubService } from '../reader/epub/epub.service';
 import { GeneratedBookFileService, GeneratedFileError } from '../upload/generated-book-file.service';
+import { canonicalizeFanficUrl } from '../fanfic-scrape/sites/canonical-url';
 import { buildChapterStartCfi, rescaleProgressPercentage, resolveResumeSpineIndex } from './fanfic-cfi.utils';
 import { detectFanficSite, isFanficLinkField } from './fanfic-site.utils';
 import type { ReportFanficUpdateDto } from './dto/report-fanfic-update.dto';
@@ -107,6 +108,99 @@ export class FanficWatchService {
       );
       return null;
     }
+  }
+
+  /**
+   * After the book's Link custom field is saved: if it changed to a different supported
+   * fanfic URL, update every enabled watch's sourceUrl and flag update-available
+   * (do not only re-seed baselines on the next light check).
+   */
+  async syncWatchesFromLinkChange(bookId: number, user: RequestUser): Promise<{ changed: boolean; sourceUrl: string | null }> {
+    const event = 'fanfic_watch.link_change';
+    const startedAt = Date.now();
+    const placement = await this.requireBook(bookId, user);
+    const rawLink = await this.resolveLinkUrl(bookId, placement.libraryId);
+    if (!rawLink) {
+      this.logger.log(`[${event}] [end] bookId=${bookId} changed=false reason=no_link durationMs=${Date.now() - startedAt} - link sync skipped`);
+      return { changed: false, sourceUrl: null };
+    }
+
+    const site = detectFanficSite(rawLink);
+    if (site === 'unknown') {
+      this.logger.log(
+        `[${event}] [end] bookId=${bookId} changed=false reason=unsupported_url durationMs=${Date.now() - startedAt} - link sync skipped`,
+      );
+      return { changed: false, sourceUrl: rawLink };
+    }
+
+    const nextUrl = canonicalizeFanficUrl(rawLink);
+    const watches = await this.repo.listEnabledForBook(bookId);
+    if (watches.length === 0) {
+      this.logger.log(`[${event}] [end] bookId=${bookId} changed=false reason=no_watch durationMs=${Date.now() - startedAt} - link sync skipped`);
+      return { changed: false, sourceUrl: nextUrl };
+    }
+
+    const changedWatches = watches.filter((w) => canonicalizeFanficUrl(w.sourceUrl) !== nextUrl);
+    if (changedWatches.length === 0) {
+      this.logger.log(
+        `[${event}] [end] bookId=${bookId} changed=false sourceUrl="${sanitizeLogValue(nextUrl)}" durationMs=${Date.now() - startedAt} - link unchanged`,
+      );
+      return { changed: false, sourceUrl: nextUrl };
+    }
+
+    const now = new Date();
+    this.logger.log(
+      `[${event}] [start] bookId=${bookId} userId=${user.id} watches=${changedWatches.length} sourceUrl="${sanitizeLogValue(nextUrl)}" - link change sync started`,
+    );
+    await this.repo.updateEnabledWatchesForBook(bookId, {
+      sourceUrl: nextUrl,
+      site,
+      updateAvailable: true,
+      updateAvailableAt: now,
+      // Update badge wins over Ready; clear dismiss so Pull is offered for the new Link.
+      newContentUnread: false,
+      dismissedRemoteChapterCount: null,
+    });
+
+    const notifiedUsers = new Set<number>();
+    for (const watch of changedWatches) {
+      if (notifiedUsers.has(watch.userId)) continue;
+      notifiedUsers.add(watch.userId);
+      this.bookChanges?.notify({ userId: watch.userId });
+      const title = placement.title?.trim() || `Book ${bookId}`;
+      await this.notifications.notify({
+        type: NotificationType.FanficNewChapters,
+        title: `${title}: update available`,
+        message: 'Link URL changed. Pull to download the work from the new source.',
+        actionUrl: `/books/${bookId}`,
+        meta: { bookId, site, sourceUrl: nextUrl, reason: 'link_change' },
+        scope: { kind: 'user', userId: watch.userId },
+      });
+    }
+
+    this.logger.log(
+      `[${event}] [end] bookId=${bookId} changed=true watches=${changedWatches.length} sourceUrl="${sanitizeLogValue(nextUrl)}" durationMs=${Date.now() - startedAt} - link change flagged update-available`,
+    );
+    return { changed: true, sourceUrl: nextUrl };
+  }
+
+  /**
+   * Prefer the live Link field for Pull/check. Updates the caller's watch.sourceUrl when it drifts.
+   */
+  async resolveLiveSourceUrl(bookId: number, user: RequestUser): Promise<string> {
+    const placement = await this.requireBook(bookId, user);
+    const existing = await this.repo.findByUserAndBook(user.id, bookId);
+    if (!existing || !existing.enabled) {
+      throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
+    }
+    const rawLink = await this.resolveLinkUrl(bookId, placement.libraryId);
+    if (!rawLink) return existing.sourceUrl;
+    const site = detectFanficSite(rawLink);
+    if (site === 'unknown') return existing.sourceUrl;
+    const nextUrl = canonicalizeFanficUrl(rawLink);
+    if (canonicalizeFanficUrl(existing.sourceUrl) === nextUrl) return nextUrl;
+    await this.repo.update(existing.id, { sourceUrl: nextUrl, site });
+    return nextUrl;
   }
 
   async upsert(bookId: number, user: RequestUser, dto: UpsertFanficWatchDto): Promise<FanficWatch> {
@@ -328,8 +422,12 @@ export class FanficWatchService {
     if (!existing || !existing.enabled) {
       throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
     }
+    // Pull always uses the current Link (not a stale watch.sourceUrl snapshot).
+    const sourceUrl = await this.resolveLiveSourceUrl(bookId, user);
     const now = new Date();
     const row = await this.repo.update(existing.id, {
+      sourceUrl,
+      site: detectFanficSite(sourceUrl),
       pullRequestedAt: now,
       pullProgressStage: 'queued',
       pullProgressDetail: null,
