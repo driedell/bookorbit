@@ -37,6 +37,20 @@ export class FanficSiteAdapterService {
     return { source, fetchUrl: canonicalizeFanficUrl(url) };
   }
 
+  /**
+   * Touch AO3 once so DNS/TLS are warm before the first library light-meta navigate.
+   * Best-effort: never throws; returns elapsed ms.
+   */
+  async warmAo3Connection(timeoutMs: number): Promise<number> {
+    const startedAt = Date.now();
+    try {
+      await fetchHtml('https://archiveofourown.org/', { signal: AbortSignal.timeout(Math.max(100, timeoutMs)) });
+    } catch {
+      // 429 / timeout still primes the connection pool for the next navigate.
+    }
+    return Date.now() - startedAt;
+  }
+
   async fetchLightMeta(url: string): Promise<LightMetaSnapshot> {
     const { source, fetchUrl } = this.resolveFetchUrl(url);
     const event = 'fanfic_scrape.light_meta';

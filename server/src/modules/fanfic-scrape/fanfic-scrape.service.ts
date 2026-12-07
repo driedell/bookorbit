@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BookQuery, LibraryFanficCheckStatus } from '@bookorbit/types';
+import type { BookQuery, FanficWatch, LibraryFanficCheckStatus } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -17,7 +17,13 @@ import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
-import { LIGHT_META_LIBRARY_GAP_MS, gapBeforeNextFetch, sourcePollOrder } from './update/politeness';
+import {
+  LIGHT_META_AO3_CIRCUIT_FAILURES,
+  LIGHT_META_AO3_WARMUP_TIMEOUT_MS,
+  LIGHT_META_LIBRARY_GAP_MS,
+  gapBeforeNextFetch,
+  sourcePollOrder,
+} from './update/politeness';
 
 export interface ImportFromLinkDto {
   url: string;
@@ -231,7 +237,7 @@ export class FanficScrapeService {
     return status;
   }
 
-  private async runLibraryCheck(libraryId: number, user: RequestUser, lockKey: string, watches: Array<{ bookId: number }>): Promise<void> {
+  private async runLibraryCheck(libraryId: number, user: RequestUser, lockKey: string, watches: FanficWatch[]): Promise<void> {
     const event = 'fanfic_scrape.check_library';
     const wallStarted = Date.now();
     this.logger.log(`[${event}] [start] libraryId=${libraryId} userId=${user.id} total=${watches.length} - library light check started`);
@@ -239,35 +245,73 @@ export class FanficScrapeService {
     const status = this.libraryChecks.get(lockKey);
     if (!status) return;
 
+    const hasAo3 = watches.some((w) => w.site === 'ao3' || /archiveofourown\.org/i.test(w.sourceUrl ?? ''));
+    if (hasAo3) {
+      const warmMs = await this.adapters.warmAo3Connection(LIGHT_META_AO3_WARMUP_TIMEOUT_MS);
+      this.logger.log(`[${event}] [end] libraryId=${libraryId} warmAo3Ms=${warmMs} - ao3 connection warm completed`);
+    }
+
+    let ao3ConsecutiveFailures = 0;
+    let ao3CircuitOpen = false;
+    let ao3Skipped = 0;
+
     for (let i = 0; i < watches.length; i++) {
       const watch = watches[i]!;
       status.currentBookId = watch.bookId;
       // Include the book currently fetching so the client can show a Checking badge.
       status.pendingBookIds = watches.slice(i).map((w) => w.bookId);
       const itemStarted = Date.now();
-      try {
-        const result = await this.checkLightOnly(watch.bookId, user);
-        status.checked += 1;
-        if (result.updateAvailable) status.updatesFound += 1;
-        this.logger.log(
-          `[${event}] [end] libraryId=${libraryId} bookId=${watch.bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - library light check item completed`,
-        );
-      } catch (error) {
+      const isAo3 = watch.site === 'ao3' || /archiveofourown\.org/i.test(watch.sourceUrl ?? '');
+      let didNetworkFetch = false;
+
+      if (isAo3 && ao3CircuitOpen) {
         status.failed += 1;
+        ao3Skipped += 1;
         if (status.failures.length < 10) {
-          status.failures.push({
-            bookId: watch.bookId,
-            error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
-          });
+          status.failures.push({ bookId: watch.bookId, error: 'Skipped: AO3 rate-limited/unreachable earlier in this check.' });
         }
         this.logger.warn(
-          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
+          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 failures" - library light check item skipped`,
         );
+      } else {
+        didNetworkFetch = true;
+        try {
+          const result = await this.checkLightOnly(watch.bookId, user, { watch, sourceUrl: watch.sourceUrl });
+          status.checked += 1;
+          if (result.updateAvailable) status.updatesFound += 1;
+          if (isAo3) ao3ConsecutiveFailures = 0;
+          this.logger.log(
+            `[${event}] [end] libraryId=${libraryId} bookId=${watch.bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - library light check item completed`,
+          );
+        } catch (error) {
+          status.failed += 1;
+          if (status.failures.length < 10) {
+            status.failures.push({
+              bookId: watch.bookId,
+              error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+            });
+          }
+          if (isAo3 && this.isTransientAo3LightFailure(error)) {
+            ao3ConsecutiveFailures += 1;
+            if (ao3ConsecutiveFailures >= LIGHT_META_AO3_CIRCUIT_FAILURES) {
+              ao3CircuitOpen = true;
+              this.logger.warn(
+                `[${event}] [fail] libraryId=${libraryId} ao3Circuit=open consecutiveFailures=${ao3ConsecutiveFailures} - skipping remaining ao3 light checks`,
+              );
+            }
+          } else if (isAo3) {
+            ao3ConsecutiveFailures = 0;
+          }
+          this.logger.warn(
+            `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check item failed`,
+          );
+        }
       }
       // Drop this book from Checking immediately; remaining ids keep their badges.
       status.pendingBookIds = watches.slice(i + 1).map((w) => w.bookId);
       status.currentBookId = watches[i + 1]?.bookId ?? null;
-      if (i < watches.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
+      // Only pace real fetches; circuit skips must not burn the gap budget.
+      if (didNetworkFetch && i < watches.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
     }
 
     status.status = 'completed';
@@ -275,15 +319,26 @@ export class FanficScrapeService {
     status.currentBookId = null;
     status.finishedAt = new Date().toISOString();
     this.logger.log(
-      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} durationMs=${Date.now() - wallStarted} - library light check completed`,
+      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} ao3Skipped=${ao3Skipped} durationMs=${Date.now() - wallStarted} - library light check completed`,
     );
   }
 
-  /** Light-meta detect only: set update-available flags; never queue Nest Pull. */
-  private async checkLightOnly(bookId: number, user: RequestUser) {
-    const watch = await this.fanficWatch.getForBook(bookId, user);
+  private isTransientAo3LightFailure(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/\(429\)|rate-?limit/i.test(message)) return true;
+    if (/aborted due to timeout|TimeoutError|The operation was aborted/i.test(message)) return true;
+    if (/bot servers are currently overloaded/i.test(message)) return true;
+    return false;
+  }
+
+  /**
+   * Light-meta detect only: set update-available flags; never queue Nest Pull.
+   * Library checks pass the listed watch + sourceUrl to skip per-book Link/DB re-resolve.
+   */
+  private async checkLightOnly(bookId: number, user: RequestUser, opts?: { watch?: FanficWatch; sourceUrl?: string }) {
+    const watch = opts?.watch ?? (await this.fanficWatch.getForBook(bookId, user));
     if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
-    const sourceUrl = await this.fanficWatch.resolveLiveSourceUrl(bookId, user);
+    const sourceUrl = (opts?.sourceUrl?.trim() || (await this.fanficWatch.resolveLiveSourceUrl(bookId, user))).trim();
     if (!sourceUrl) throw new BadRequestException('Watch has no source URL.');
 
     const meta = await this.adapters.fetchLightMeta(sourceUrl);

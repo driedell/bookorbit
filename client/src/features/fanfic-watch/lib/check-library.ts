@@ -13,7 +13,7 @@ export type LibraryFanficCheckResult = {
   failed: number
 }
 
-const POLL_MS = 400
+const POLL_MS = 200
 
 /** Active pollers keyed by libraryId so mount-resume and click share one loop. */
 const activePollers = new Map<number, Promise<LibraryFanficCheckStatus>>()

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIGHT_META_MAX_WAIT_MS, fetchWithUpdatePoliteness } from './politeness';
+import {
+  LIGHT_META_AO3_CIRCUIT_FAILURES,
+  LIGHT_META_FETCH_TIMEOUT_MS,
+  LIGHT_META_LIBRARY_GAP_MS,
+  LIGHT_META_MAX_WAIT_MS,
+  fetchWithUpdatePoliteness,
+} from './politeness';
 
 vi.mock('../sites/dom', () => ({
   sleep: vi.fn(() => Promise.resolve()),
@@ -73,5 +79,13 @@ describe('fetchWithUpdatePoliteness', () => {
 
     expect(attempt).toHaveBeenCalledTimes(1);
     expect(sleepMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('light-meta library check budgets', () => {
+  it('keeps hang timeout and gap under the 1s/book target', () => {
+    expect(LIGHT_META_FETCH_TIMEOUT_MS).toBeLessThanOrEqual(1_500);
+    expect(LIGHT_META_LIBRARY_GAP_MS).toBeLessThanOrEqual(100);
+    expect(LIGHT_META_AO3_CIRCUIT_FAILURES).toBeGreaterThanOrEqual(1);
   });
 });

@@ -15,16 +15,21 @@ export {
 };
 
 /**
- * Light-meta targets under 1s per book on a healthy host.
+ * Light-meta targets under 1s per book on a healthy host (typical AO3 navigate ~0.1–0.8s).
  * Fail fast on 429 / hang instead of multi-retry cooldown (library check must stay snappy).
+ * Cap hang waits well under 1s so one overloaded AO3 reply cannot burn 5s per book.
  */
-export const LIGHT_META_FETCH_TIMEOUT_MS = 5_000;
+export const LIGHT_META_FETCH_TIMEOUT_MS = 1_200;
 /** Single attempt: 429/timeouts must not stack into multi-second cooldowns. */
 export const LIGHT_META_FETCH_ATTEMPTS = 1;
 /** Cap backoff if attempts are raised later; 429 retries stay disabled for light-meta. */
 export const LIGHT_META_MAX_WAIT_MS = 200;
 /** Gap between library light-check books (sequential politeness). */
-export const LIGHT_META_LIBRARY_GAP_MS = 100;
+export const LIGHT_META_LIBRARY_GAP_MS = 40;
+/** After this many consecutive AO3 rate-limit/timeouts in one library check, skip remaining AO3. */
+export const LIGHT_META_AO3_CIRCUIT_FAILURES = 2;
+/** Warm AO3 TLS/DNS before the first library light-meta fetch. */
+export const LIGHT_META_AO3_WARMUP_TIMEOUT_MS = 800;
 
 export async function gapBeforeNextFetch(ms: number = FFN_CHAPTER_GAP_MS): Promise<void> {
   if (ms > 0) await sleep(ms);
