@@ -14,7 +14,10 @@ FFN sits behind Cloudflare. Nest uses a browser-like User-Agent (not a custom bo
 
 The Chrome extension used to scrape FFN in-page (`credentials: "include"`) after the browser had already passed Cloudflare. Link-only Send still posts the URL to Nest; Nest cannot reuse the browser session without an explicit cookie/session store (deferred; sensitive).
 
-If Import/Pull fails with `FANFIC_SOURCE_CLOUDFLARE`, try from a residential egress, wait and retry, or use AO3/Wattpad for that title.
+If Import/Pull fails with `FANFIC_SOURCE_CLOUDFLARE`:
+
+- **Extension Send:** Nest-first; on that error the thin extension scrapes chapter HTML from the already-cleared FFN tab and posts `POST /libraries/:id/fanfic-import/assisted`. Nest still builds the EPUB (no EPUB in Chrome).
+- **Self-host / Upload Import from Link:** try residential egress, wait and retry, or use AO3/Wattpad for that title.
 
 Politeness:
 

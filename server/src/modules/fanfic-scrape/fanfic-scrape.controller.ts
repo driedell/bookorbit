@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import { Permission } from '@bookorbit/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -6,6 +7,7 @@ import { RequireLibraryAccess } from '../../common/decorators/require-library-ac
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ResolvesMergedBook } from '../../common/decorators/resolves-merged-book.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { ASSISTED_IMPORT_BODY_LIMIT_BYTES, AssistedFanficImportDto } from './dto/assisted-import.dto';
 import { ImportFromLinkDto } from './dto/import-from-link.dto';
 import { FanficScrapeService } from './fanfic-scrape.service';
 
@@ -19,6 +21,19 @@ export class FanficScrapeController {
   @RequireLibraryAccess('editor')
   importFromLink(@Param('libraryId', ParseIntPipe) libraryId: number, @Body() dto: ImportFromLinkDto, @CurrentUser() user: RequestUser) {
     return this.scrape.importFromLink(libraryId, dto, user);
+  }
+
+  /**
+   * Browser-assisted FFN import after Nest hits Cloudflare.
+   * Extension posts chapter HTML; Nest builds EPUB + ensure fields + Watch.
+   */
+  @Post('libraries/:libraryId/fanfic-import/assisted')
+  @HttpCode(HttpStatus.OK)
+  @RouteConfig({ bodyLimit: ASSISTED_IMPORT_BODY_LIMIT_BYTES })
+  @RequirePermission(Permission.LibraryUpload)
+  @RequireLibraryAccess('editor')
+  importAssisted(@Param('libraryId', ParseIntPipe) libraryId: number, @Body() dto: AssistedFanficImportDto, @CurrentUser() user: RequestUser) {
+    return this.scrape.importAssisted(libraryId, dto, user);
   }
 
   @ResolvesMergedBook({ params: ['bookId'] })

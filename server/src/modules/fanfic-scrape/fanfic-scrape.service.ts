@@ -11,12 +11,16 @@ import { BookService } from '../book/book.service';
 import { FanficWatchService } from '../fanfic-watch/fanfic-watch.service';
 import { LibraryService } from '../library/library.service';
 import { UploadService } from '../upload/upload.service';
+import { buildAssistedWorkSnapshot } from './assisted/build-assisted-snapshot';
+import type { AssistedFanficImportDto } from './dto/assisted-import.dto';
+import type { ImportFromLinkDto } from './dto/import-from-link.dto';
 import { buildEpub } from './epub/builder';
 import { FANFIC_DETECT_BATCH_SIZE } from './fanfic-detect.schedule';
 import { FanficFieldsService } from './fanfic-fields.service';
 import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
+import type { WorkSnapshot } from './sites/types';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
 import {
   LIGHT_META_AO3_CIRCUIT_FAILURES,
@@ -26,12 +30,7 @@ import {
   sourcePollOrder,
 } from './update/politeness';
 
-export interface ImportFromLinkDto {
-  url: string;
-  folderId?: number;
-  enableWatch?: boolean;
-  autoPull?: boolean;
-}
+export type { ImportFromLinkDto };
 
 export type { LibraryFanficCheckStatus };
 
@@ -437,7 +436,7 @@ export class FanficScrapeService {
     );
   }
 
-  /** Upload-modal Import from Link: scrape + EPUB + create/overwrite + Link + optional Watch. */
+  /** Upload-modal / extension Import from Link: Nest scrapes + EPUB + create/overwrite + Watch. */
   async importFromLink(libraryId: number, dto: ImportFromLinkDto, user: RequestUser) {
     const event = 'fanfic_scrape.import';
     const startedAt = Date.now();
@@ -447,11 +446,67 @@ export class FanficScrapeService {
     if (!url) throw new BadRequestException('URL is required.');
     this.adapters.requireSupportedSource(url);
 
+    try {
+      const snapshot = await this.adapters.scrapeFullWork(url);
+      const result = await this.finalizeImportFromSnapshot(libraryId, dto, user, snapshot, { assisted: false });
+      this.logger.log(
+        `[${event}] [end] libraryId=${libraryId} bookId=${result.bookId} overwritten=${result.overwritten} durationMs=${Date.now() - startedAt} - import from link completed`,
+      );
+      return result;
+    } catch (error) {
+      this.logger.error(
+        `[${event}] [fail] libraryId=${libraryId} userId=${user.id} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - import from link failed`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Browser-assisted FFN import: extension posts chapter HTML after Nest hits Cloudflare.
+   * Nest still builds EPUB + ensures fields + Watch prefs (no EPUB in the extension).
+   */
+  async importAssisted(libraryId: number, dto: AssistedFanficImportDto, user: RequestUser) {
+    const event = 'fanfic_scrape.import_assisted';
+    const startedAt = Date.now();
+    const url = dto.url?.trim() ?? '';
+    this.logger.log(
+      `[${event}] [start] libraryId=${libraryId} userId=${user.id} url="${sanitizeLogValue(url)}" chapters=${dto.work?.chapters?.length ?? 0} - assisted import started`,
+    );
+
+    if (!url) throw new BadRequestException('URL is required.');
+    const snapshot = buildAssistedWorkSnapshot(dto);
+
+    try {
+      const result = await this.finalizeImportFromSnapshot(
+        libraryId,
+        { url, folderId: dto.folderId, enableWatch: dto.enableWatch, autoPull: dto.autoPull },
+        user,
+        snapshot,
+        { assisted: true },
+      );
+      this.logger.log(
+        `[${event}] [end] libraryId=${libraryId} bookId=${result.bookId} overwritten=${result.overwritten} chapters=${snapshot.chapters.length} durationMs=${Date.now() - startedAt} - assisted import completed`,
+      );
+      return { ...result, assisted: true as const };
+    } catch (error) {
+      this.logger.error(
+        `[${event}] [fail] libraryId=${libraryId} userId=${user.id} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - assisted import failed`,
+      );
+      throw error;
+    }
+  }
+
+  private async finalizeImportFromSnapshot(
+    libraryId: number,
+    dto: ImportFromLinkDto,
+    user: RequestUser,
+    snapshot: WorkSnapshot,
+    opts: { assisted: boolean },
+  ) {
     const library = await this.libraries.findOne(libraryId);
     if (!library) throw new NotFoundException(`Library ${libraryId} not found`);
 
     const ensured = await this.fields.ensureForLibrary(libraryId, user);
-    const snapshot = await this.adapters.scrapeFullWork(url);
     const epub = await buildEpub(snapshot);
     const mapped = mapWorkToMetadata(snapshot, libraryId, ensured.fields);
 
@@ -466,13 +521,12 @@ export class FanficScrapeService {
 
     let bookId: number;
     let overwritten = false;
-    const tempDir = await mkdtemp(join(tmpdir(), 'bookorbit-fanfic-import-'));
+    const tempDir = await mkdtemp(join(tmpdir(), opts.assisted ? 'bookorbit-fanfic-assisted-' : 'bookorbit-fanfic-import-'));
     try {
       const path = join(tempDir, epub.filename);
       await writeFile(path, epub.buffer);
 
       if (existingBookId != null && library.organizationMode !== 'book_per_file') {
-        // In-place replace requires an enabled watch — create/enable then replace.
         await this.books.updateMetadata(existingBookId, { ...mapped.dto, enableFanficWatch: true }, user).catch(() => undefined);
         await this.fanficWatch.upsert(existingBookId, user, {
           enabled: true,
@@ -492,7 +546,6 @@ export class FanficScrapeService {
         overwritten = true;
       } else {
         if (existingBookId != null && library.organizationMode === 'book_per_file') {
-          // Delete+recreate is extension behavior; for Nest import require book_per_folder or refuse.
           throw new BadRequestException('Import overwrite by Link requires a book_per_folder library. This library is book_per_file.');
         }
         const uploaded = await this.uploads.upload(libraryId, dto.folderId, epub.filename, createReadStream(path), user);
@@ -512,9 +565,6 @@ export class FanficScrapeService {
         });
       }
 
-      this.logger.log(
-        `[${event}] [end] libraryId=${libraryId} bookId=${bookId} overwritten=${overwritten} durationMs=${Date.now() - startedAt} - import from link completed`,
-      );
       return {
         bookId,
         filename: epub.filename,
