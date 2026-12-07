@@ -26,10 +26,27 @@ export const LIGHT_META_FETCH_ATTEMPTS = 1;
 export const LIGHT_META_MAX_WAIT_MS = 200;
 /** Gap between library light-check books (sequential politeness). */
 export const LIGHT_META_LIBRARY_GAP_MS = 40;
-/** After this many consecutive AO3 rate-limit/timeouts in one library check, skip remaining AO3. */
+/**
+ * After this many consecutive AO3 *hard* failures (timeout/unreachable) in one library/scheduled
+ * check, skip remaining AO3. HTTP 429 does not open this circuit — Scan pauses and resumes instead.
+ */
 export const LIGHT_META_AO3_CIRCUIT_FAILURES = 2;
 /** Warm AO3 TLS/DNS before the first library light-meta fetch. */
 export const LIGHT_META_AO3_WARMUP_TIMEOUT_MS = 800;
+/** Extra attempts after an AO3 429 during library/scheduled Scan (pause then retry same book). */
+export const LIGHT_META_AO3_429_RETRIES = 2;
+/** Default pause when AO3 429 has no Retry-After. */
+export const LIGHT_META_AO3_429_DEFAULT_WAIT_MS = 60_000;
+/** Cap each AO3 429 pause so one Scan cannot stall unboundedly per book. */
+export const LIGHT_META_AO3_429_MAX_WAIT_MS = 120_000;
+
+/** Resolve wait for AO3 library Scan after a 429 (Retry-After preferred). */
+export function ao3LibraryRateLimitWaitMs(retryAfterMs: number | undefined, failedAttempt: number): number {
+  const attempt = Math.max(1, failedAttempt);
+  const base =
+    typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : LIGHT_META_AO3_429_DEFAULT_WAIT_MS;
+  return Math.min(LIGHT_META_AO3_429_MAX_WAIT_MS, Math.round(base * attempt));
+}
 
 export async function gapBeforeNextFetch(ms: number = FFN_CHAPTER_GAP_MS): Promise<void> {
   if (ms > 0) await sleep(ms);

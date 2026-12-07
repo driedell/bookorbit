@@ -20,10 +20,12 @@ export function mapScrapeError(error: unknown): never {
   const status = httpStatusFromError(error);
   if (typeof status === 'number') {
     if (status === 429) {
+      const retryAfterMs = isFanficFetchError(error) ? error.retryAfterMs : undefined;
       throw new HttpException(
         {
           message: 'The fanfic site rate-limited this request (HTTP 429). Wait a minute and try again.',
           errorCode: 'FANFIC_SOURCE_RATE_LIMITED',
+          ...(typeof retryAfterMs === 'number' ? { retryAfterMs } : {}),
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  LIGHT_META_AO3_429_DEFAULT_WAIT_MS,
+  LIGHT_META_AO3_429_MAX_WAIT_MS,
   LIGHT_META_AO3_CIRCUIT_FAILURES,
+  ao3LibraryRateLimitWaitMs,
   LIGHT_META_FETCH_TIMEOUT_MS,
   LIGHT_META_LIBRARY_GAP_MS,
   LIGHT_META_MAX_WAIT_MS,
@@ -87,5 +90,16 @@ describe('light-meta library check budgets', () => {
     expect(LIGHT_META_FETCH_TIMEOUT_MS).toBeLessThanOrEqual(1_500);
     expect(LIGHT_META_LIBRARY_GAP_MS).toBeLessThanOrEqual(100);
     expect(LIGHT_META_AO3_CIRCUIT_FAILURES).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('ao3LibraryRateLimitWaitMs', () => {
+  it('uses Retry-After when present and caps the wait', () => {
+    expect(ao3LibraryRateLimitWaitMs(5_000, 1)).toBe(5_000);
+    expect(ao3LibraryRateLimitWaitMs(90_000, 2)).toBe(LIGHT_META_AO3_429_MAX_WAIT_MS);
+  });
+
+  it('falls back to the default pause when Retry-After is missing', () => {
+    expect(ao3LibraryRateLimitWaitMs(undefined, 1)).toBe(LIGHT_META_AO3_429_DEFAULT_WAIT_MS);
   });
 });

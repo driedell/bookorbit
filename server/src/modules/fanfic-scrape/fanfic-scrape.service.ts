@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
+import { BadRequestException, HttpException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
 import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,13 +24,16 @@ import { snapshotFromFicHubMeta } from './fichub/snapshot-from-fichub';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
 import { canonicalizeFanficUrl } from './sites/canonical-url';
+import { sleep } from './sites/dom';
 import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot } from './sites/types';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
 import {
+  LIGHT_META_AO3_429_RETRIES,
   LIGHT_META_AO3_CIRCUIT_FAILURES,
   LIGHT_META_AO3_WARMUP_TIMEOUT_MS,
   LIGHT_META_LIBRARY_GAP_MS,
+  ao3LibraryRateLimitWaitMs,
   gapBeforeNextFetch,
   sourcePollOrder,
 } from './update/politeness';
@@ -289,15 +292,20 @@ export class FanficScrapeService {
         status.failed += 1;
         ao3Skipped += 1;
         if (status.failures.length < 10) {
-          status.failures.push({ bookId: watch.bookId, error: 'Skipped: AO3 rate-limited/unreachable earlier in this check.' });
+          status.failures.push({ bookId: watch.bookId, error: 'Skipped: AO3 unreachable earlier in this check.' });
         }
         this.logger.warn(
-          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 failures" - library light check item skipped`,
+          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 hard failures" - library light check item skipped`,
         );
       } else {
         didNetworkFetch = true;
         try {
-          const result = await this.checkLightOnly(watch.bookId, user, { watch, sourceUrl: watch.sourceUrl });
+          const result = await this.checkLightOnlyWithAo3Pause(watch.bookId, user, {
+            watch,
+            sourceUrl: watch.sourceUrl,
+            isAo3,
+            logContext: { event, libraryId },
+          });
           status.checked += 1;
           if (result.updateAvailable) status.updatesFound += 1;
           if (isAo3) ao3ConsecutiveFailures = 0;
@@ -312,12 +320,13 @@ export class FanficScrapeService {
               error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
             });
           }
-          if (isAo3 && this.isTransientAo3LightFailure(error)) {
+          // 429 pauses/retries above; circuit only for hard AO3 failures (timeout/unreachable).
+          if (isAo3 && this.isHardAo3LightFailure(error)) {
             ao3ConsecutiveFailures += 1;
             if (ao3ConsecutiveFailures >= LIGHT_META_AO3_CIRCUIT_FAILURES) {
               ao3CircuitOpen = true;
               this.logger.warn(
-                `[${event}] [fail] libraryId=${libraryId} ao3Circuit=open consecutiveFailures=${ao3ConsecutiveFailures} - skipping remaining ao3 light checks`,
+                `[${event}] [fail] libraryId=${libraryId} ao3Circuit=open consecutiveFailures=${ao3ConsecutiveFailures} - skipping remaining ao3 light checks after hard failures`,
               );
             }
           } else if (isAo3) {
@@ -344,12 +353,68 @@ export class FanficScrapeService {
     );
   }
 
-  private isTransientAo3LightFailure(error: unknown): boolean {
+  /**
+   * Light-meta with AO3 429 pause/resume: wait (Retry-After or default), retry same book,
+   * then continue the batch. Does not open the AO3 skip-circuit on 429 alone.
+   */
+  private async checkLightOnlyWithAo3Pause(
+    bookId: number,
+    user: RequestUser,
+    opts: {
+      watch: FanficWatch;
+      sourceUrl: string | null | undefined;
+      queueAutoPull?: boolean;
+      isAo3: boolean;
+      logContext: { event: string; libraryId?: number; userId?: number };
+    },
+  ) {
+    const maxAttempts = opts.isAo3 ? 1 + LIGHT_META_AO3_429_RETRIES : 1;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await this.checkLightOnly(bookId, user, {
+          watch: opts.watch,
+          sourceUrl: opts.sourceUrl,
+          queueAutoPull: opts.queueAutoPull,
+        });
+      } catch (error) {
+        lastError = error;
+        if (!opts.isAo3 || !this.isAo3RateLimitedError(error) || attempt >= maxAttempts) throw error;
+        const waitMs = ao3LibraryRateLimitWaitMs(this.retryAfterMsFromError(error), attempt);
+        const libraryBit = opts.logContext.libraryId != null ? ` libraryId=${opts.logContext.libraryId}` : '';
+        const userBit = opts.logContext.userId != null ? ` userId=${opts.logContext.userId}` : '';
+        this.logger.warn(
+          `[${opts.logContext.event}] [start]${libraryBit}${userBit} bookId=${bookId} pauseMs=${waitMs} attempt=${attempt}/${maxAttempts} - AO3 rate-limited; pausing before retry`,
+        );
+        await sleep(waitMs);
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  }
+
+  private isAo3RateLimitedError(error: unknown): boolean {
+    if (error instanceof HttpException && error.getStatus() === 429) return true;
     const message = error instanceof Error ? error.message : String(error);
-    if (/\(429\)|rate-?limit/i.test(message)) return true;
+    return /\(429\)|rate-?limit/i.test(message);
+  }
+
+  /** Hard AO3 failures that may open the skip-circuit (not 429). */
+  private isHardAo3LightFailure(error: unknown): boolean {
+    if (this.isAo3RateLimitedError(error)) return false;
+    const message = error instanceof Error ? error.message : String(error);
     if (/aborted due to timeout|TimeoutError|The operation was aborted/i.test(message)) return true;
     if (/bot servers are currently overloaded/i.test(message)) return true;
     return false;
+  }
+
+  private retryAfterMsFromError(error: unknown): number | undefined {
+    if (!(error instanceof HttpException)) return undefined;
+    const body = error.getResponse();
+    if (typeof body === 'object' && body && 'retryAfterMs' in body) {
+      const value = (body as { retryAfterMs?: unknown }).retryAfterMs;
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+    }
+    return undefined;
   }
 
   /**
@@ -390,15 +455,17 @@ export class FanficScrapeService {
         if (isAo3 && ao3CircuitOpen) {
           failed += 1;
           this.logger.warn(
-            `[${event}] [fail] bookId=${watch.bookId} userId=${userId} durationMs=0 errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 failures" - scheduled detect item skipped`,
+            `[${event}] [fail] bookId=${watch.bookId} userId=${userId} durationMs=0 errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 hard failures" - scheduled detect item skipped`,
           );
         } else {
           didNetworkFetch = true;
           try {
-            const result = await this.checkLightOnly(watch.bookId, user, {
+            const result = await this.checkLightOnlyWithAo3Pause(watch.bookId, user, {
               watch,
               sourceUrl: watch.sourceUrl,
               queueAutoPull: true,
+              isAo3,
+              logContext: { event, userId },
             });
             checked += 1;
             if (result.updateAvailable) updatesFound += 1;
@@ -408,7 +475,7 @@ export class FanficScrapeService {
             );
           } catch (error) {
             failed += 1;
-            if (isAo3 && this.isTransientAo3LightFailure(error)) {
+            if (isAo3 && this.isHardAo3LightFailure(error)) {
               ao3ConsecutiveFailures += 1;
               if (ao3ConsecutiveFailures >= LIGHT_META_AO3_CIRCUIT_FAILURES) ao3CircuitOpen = true;
             } else if (isAo3) {

@@ -38,6 +38,6 @@ FFN sits behind Cloudflare. Nest uses a browser-like User-Agent for FFN page fet
 ## Politeness
 
 - FicHub: one request at a time per Nest process; identify with contactable UA; honor 429
-- Light-meta: single attempt, 1.2s hang cap, AO3 circuit after consecutive 429/timeouts
+- Light-meta: single attempt per fetch, 1.2s hang cap; on AO3 **429** during Scan/scheduled detect, pause (Retry-After or ~60s) and retry/continue remaining AO3 watches (no skip-the-batch circuit on 429 alone). Circuit still skips remaining AO3 after consecutive hard timeouts/unreachable.
 - Full FFN scrape (fallback): chapter gap + retry schedule (`ffn/fetch-polite.ts`); Cloudflare challenges fail fast
 - Library / scheduled detect: sequential per host order (AO3 → FFN → Wattpad), bounded batches
