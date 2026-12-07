@@ -3,12 +3,14 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { ao3NavigateUrl, withAo3FetchParams } from './ao3/fetch-url';
 import { scrapeWorkWithChaptersFromDocument } from './ao3/scrape';
+import { FicHubClient } from './fichub/fichub.client';
+import { lightMetaFromFicHub } from './fichub/light-meta-from-fichub';
 import { scrapeFfnMetadataFromUrl, scrapeFfnWorkFromUrl } from './ffn/server-scrape';
 import { SUPPORTED_FANFIC_SITES_HELP } from './metadata/desired-fields';
 import { canonicalizeFanficUrl, withCanonicalSourceUrl } from './sites/canonical-url';
 import { detectWorkPage } from './sites/detect';
 import { fetchDocument, fetchHtml, fetchJson } from './sites/dom';
-import { FanficFetchError, isRateLimitedError } from './sites/fetch-error';
+import { FanficFetchError, isFanficFetchError, isRateLimitedError } from './sites/fetch-error';
 import { mapScrapeError } from './sites/map-scrape-error';
 import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot, WorkSource } from './sites/types';
@@ -22,6 +24,8 @@ import { scrapeWattpadWorkFromUrl } from './wattpad/server-scrape';
 @Injectable()
 export class FanficSiteAdapterService {
   private readonly logger = new Logger(FanficSiteAdapterService.name);
+
+  constructor(private readonly fichub: FicHubClient) {}
 
   requireSupportedSource(url: string): WorkSource {
     const source = sourceFromLinkUrl(url) ?? detectWorkPage(url)?.source ?? null;
@@ -71,12 +75,10 @@ export class FanficSiteAdapterService {
         fetchMs = timed.fetchMs;
         parseMs = timed.parseMs;
       } else {
-        const fetchStarted = Date.now();
-        const doc = await this.fetchDocumentPolite(fetchUrl, undefined, { light: true });
-        fetchMs = Date.now() - fetchStarted;
-        const parseStarted = Date.now();
-        meta = lightMetaFromFfnDocument(doc, fetchUrl);
-        parseMs = Date.now() - parseStarted;
+        const timed = await this.ffnLightMeta(fetchUrl);
+        meta = timed.meta;
+        fetchMs = timed.fetchMs;
+        parseMs = timed.parseMs;
       }
       this.logger.log(
         `[${event}] [end] source=${source} chapterCount=${meta.chapterCount} fetchMs=${fetchMs} parseMs=${parseMs} durationMs=${Date.now() - startedAt} - light meta completed`,
@@ -164,6 +166,39 @@ export class FanficSiteAdapterService {
         );
       },
     };
+  }
+
+  /**
+   * FFN light-meta for Check / Detect: try Nest story-page scrape first;
+   * on Cloudflare / fetch failure use FicHub export JSON meta (no EPUB download).
+   */
+  private async ffnLightMeta(fetchUrl: string): Promise<{ meta: LightMetaSnapshot; fetchMs: number; parseMs: number }> {
+    const fetchStarted = Date.now();
+    try {
+      const doc = await this.fetchDocumentPolite(fetchUrl, undefined, { light: true });
+      const fetchMs = Date.now() - fetchStarted;
+      const parseStarted = Date.now();
+      const meta = lightMetaFromFfnDocument(doc, fetchUrl);
+      return { meta, fetchMs, parseMs: Date.now() - parseStarted };
+    } catch (nestError) {
+      const nestMsg = nestError instanceof Error ? nestError.message : String(nestError);
+      const cf = isFanficFetchError(nestError) && nestError.cloudflareChallenge === true;
+      this.logger.warn(
+        `[fanfic_scrape.light_meta] [start] source=ffn url="${sanitizeLogValue(fetchUrl)}" nestFail=true cloudflare=${cf} - Nest FFN light-meta failed; trying FicHub meta`,
+      );
+      try {
+        const api = await this.fichub.fetchExportMeta(fetchUrl);
+        const parseStarted = Date.now();
+        const meta = lightMetaFromFicHub(api, fetchUrl);
+        return { meta, fetchMs: Date.now() - fetchStarted, parseMs: Date.now() - parseStarted };
+      } catch (fichubError) {
+        this.logger.warn(
+          `[fanfic_scrape.light_meta] [fail] source=ffn url="${sanitizeLogValue(fetchUrl)}" nestError="${sanitizeLogValue(nestMsg)}" fichubError="${sanitizeLogValue(fichubError instanceof Error ? fichubError.message : String(fichubError))}" - FFN light-meta Nest+FicHub both failed`,
+        );
+        // Prefer the Nest Cloudflare mapping when that was the page failure.
+        throw nestError;
+      }
+    }
   }
 
   /** AO3 light-meta: small `/navigate` page + cheerio stats/index parse (no JSDOM, no full work). */

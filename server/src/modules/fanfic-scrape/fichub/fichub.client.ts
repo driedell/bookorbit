@@ -19,6 +19,14 @@ export class FicHubClient {
   private queue: Promise<void> = Promise.resolve();
 
   /**
+   * Request FicHub export JSON only (includes meta.chapters / words).
+   * Does not download the EPUB — used for FFN light-meta / Check / Detect.
+   */
+  async fetchExportMeta(ficUrl: string): Promise<FicHubEpubApiResponse> {
+    return this.enqueue(() => this.fetchExportMetaUnqueued(ficUrl));
+  }
+
+  /**
    * Request an EPUB export for a fic URL, then download bytes.
    * Cache hits return quickly; cold builds may take tens of seconds.
    */
@@ -33,6 +41,31 @@ export class FicHubClient {
       () => undefined,
     );
     return run;
+  }
+
+  private async fetchExportMetaUnqueued(ficUrl: string): Promise<FicHubEpubApiResponse> {
+    const event = 'fanfic_scrape.fichub_meta';
+    const startedAt = Date.now();
+    const q = ficUrl.trim();
+    this.logger.log(`[${event}] [start] url="${sanitizeLogValue(q)}" - FicHub export meta started`);
+    try {
+      const api = await this.requestExport(q);
+      if (api.err !== 0) {
+        throw new FicHubError(`FicHub export failed (err=${api.err})`, { code: 'upstream', status: 502 });
+      }
+      if (typeof api.meta?.chapters !== 'number' && !api.meta?.rawExtendedMeta?.chapters) {
+        throw new FicHubError('FicHub response missing chapter meta', { code: 'bad_response' });
+      }
+      this.logger.log(
+        `[${event}] [end] url="${sanitizeLogValue(q)}" chapters=${api.meta?.chapters ?? 'n/a'} words=${api.meta?.words ?? 'n/a'} durationMs=${Date.now() - startedAt} - FicHub export meta completed`,
+      );
+      return api;
+    } catch (error) {
+      this.logger.warn(
+        `[${event}] [fail] url="${sanitizeLogValue(q)}" durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - FicHub export meta failed`,
+      );
+      throw error;
+    }
   }
 
   private async downloadEpubUnqueued(ficUrl: string): Promise<FicHubEpubDownload> {

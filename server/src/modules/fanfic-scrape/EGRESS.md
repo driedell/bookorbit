@@ -14,8 +14,13 @@ Self-hosters must allow outbound HTTPS to those hosts. Public works only in v1 (
 FFN Import / Pull / Send (Nest-first) prefer:
 
 1. **FicHub** `GET https://fichub.net/api/v0/epub?q={canonicalFfnUrl}` then download `epub_url` (cache hit is fast; cold build may wait up to ~2 minutes). Client UA identifies BookOrbit (not a browser spoof). Requests are serialized; HTTP 429 is honored.
-2. **Nest FFN story-page scrape** for metadata only (title, authors, summary, chapter list, word count, etc.). Detect / Check light-meta stays this Nest scrape (not FicHub).
+2. **Nest FFN story-page scrape** for Import metadata (title, authors, summary, chapter list, word count, etc.).
 3. If Nest metadata is blocked but FicHub EPUB succeeded, import still completes using FicHub response meta fields (with a scrape warning).
+
+### Detect / Check light-meta (FFN)
+
+1. Try Nest FFN story-page scrape (cheap when egress is allowed).
+2. On Cloudflare / fetch failure: **FicHub export JSON only** (same `/api/v0/epub?q=` endpoint; use `meta.chapters` / words / updated — **do not download the EPUB**). This keeps Nest as SoT for Check so remotes are not left null when FicHub has a chapter count.
 
 AO3 and Wattpad are unchanged (Nest scrape + Nest EPUB builder).
 
