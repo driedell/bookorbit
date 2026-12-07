@@ -38,7 +38,13 @@ export const APP_SETTING_KEYS = {
   HARDCOVER_ENABLED: 'hardcover_enabled',
   API_KEYS_ENABLED: 'api_keys_enabled',
   API_KEYS_MAX_LIFETIME_DAYS: 'api_keys_max_lifetime_days',
+  /** Nest fanfic light-meta detect cadence: daily | weekly | off (extension alarms are not SoT). */
+  FANFIC_DETECT_INTERVAL: 'fanfic_detect_interval',
+  FANFIC_DETECT_LAST_RUN_AT: 'fanfic_detect_last_run_at',
 } as const;
+
+export type FanficDetectInterval = 'daily' | 'weekly' | 'off';
+export const DEFAULT_FANFIC_DETECT_INTERVAL: FanficDetectInterval = 'daily';
 
 /** Written only through the API key settings endpoint, which validates them together. */
 export const API_KEY_MANAGED_SETTING_KEYS: readonly string[] = [APP_SETTING_KEYS.API_KEYS_ENABLED, APP_SETTING_KEYS.API_KEYS_MAX_LIFETIME_DAYS];

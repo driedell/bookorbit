@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -25,6 +25,68 @@ export class FanficWatchRepository {
     return this.db.query.fanficWatches.findMany({
       where: and(eq(fanficWatches.bookId, bookId), eq(fanficWatches.enabled, true)),
     });
+  }
+
+  /**
+   * Scheduled Nest detect: enabled watches with a source URL, ordered for polite host pacing.
+   * Cursor pagination by id keeps memory bounded for large personal libraries.
+   */
+  async listEnabledForScheduledDetect(opts: { limit: number; afterId?: number }): Promise<
+    Array<
+      FanficWatchRow & {
+        libraryId: number;
+        organizationMode: string;
+        bookTitle: string | null;
+      }
+    >
+  > {
+    const limit = Math.max(1, Math.min(opts.limit, 500));
+    const predicates = [eq(fanficWatches.enabled, true), sql`length(trim(${fanficWatches.sourceUrl})) > 0`];
+    if (opts.afterId != null) predicates.push(sql`${fanficWatches.id} > ${opts.afterId}`);
+
+    return this.db
+      .select({
+        id: fanficWatches.id,
+        userId: fanficWatches.userId,
+        bookId: fanficWatches.bookId,
+        enabled: fanficWatches.enabled,
+        autoPull: fanficWatches.autoPull,
+        sourceUrl: fanficWatches.sourceUrl,
+        site: fanficWatches.site,
+        baselineChapterCount: fanficWatches.baselineChapterCount,
+        baselineUpdatedAt: fanficWatches.baselineUpdatedAt,
+        baselineWordCount: fanficWatches.baselineWordCount,
+        remoteChapterCount: fanficWatches.remoteChapterCount,
+        remoteUpdatedAt: fanficWatches.remoteUpdatedAt,
+        remoteWordCount: fanficWatches.remoteWordCount,
+        updateAvailable: fanficWatches.updateAvailable,
+        updateAvailableAt: fanficWatches.updateAvailableAt,
+        newContentUnread: fanficWatches.newContentUnread,
+        contentDownloadedAt: fanficWatches.contentDownloadedAt,
+        dismissedRemoteChapterCount: fanficWatches.dismissedRemoteChapterCount,
+        lastCheckedAt: fanficWatches.lastCheckedAt,
+        pullRequestedAt: fanficWatches.pullRequestedAt,
+        lastPulledAt: fanficWatches.lastPulledAt,
+        pullProgressStage: fanficWatches.pullProgressStage,
+        pullProgressDetail: fanficWatches.pullProgressDetail,
+        pullProgressPercent: fanficWatches.pullProgressPercent,
+        pullProgressCurrent: fanficWatches.pullProgressCurrent,
+        pullProgressTotal: fanficWatches.pullProgressTotal,
+        pullProgressMode: fanficWatches.pullProgressMode,
+        pullProgressAt: fanficWatches.pullProgressAt,
+        createdAt: fanficWatches.createdAt,
+        updatedAt: fanficWatches.updatedAt,
+        libraryId: books.libraryId,
+        organizationMode: libraries.organizationMode,
+        bookTitle: bookMetadata.title,
+      })
+      .from(fanficWatches)
+      .innerJoin(books, eq(books.id, fanficWatches.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(and(...predicates)!)
+      .orderBy(asc(fanficWatches.id))
+      .limit(limit);
   }
 
   async listForUser(

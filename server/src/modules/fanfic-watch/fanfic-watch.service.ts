@@ -70,6 +70,20 @@ export class FanficWatchService {
     };
   }
 
+  /** Nest scheduled detect: paginated enabled watches across all users. */
+  async listEnabledForScheduledDetect(opts: { limit: number; afterId?: number }): Promise<Array<{ userId: number; watch: FanficWatch }>> {
+    const rows = await this.repo.listEnabledForScheduledDetect(opts);
+    return rows.map((row) => ({
+      userId: row.userId,
+      watch: this.toWatch(row, {
+        bookId: row.bookId,
+        libraryId: row.libraryId,
+        organizationMode: row.organizationMode,
+        title: row.bookTitle,
+      }),
+    }));
+  }
+
   /**
    * Chrome extension Send create/overwrite: enable Watch when a Link URL is present.
    * No-ops quietly when Link is missing or the library is book_per_file.

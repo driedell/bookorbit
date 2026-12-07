@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BookQuery, FanficWatch, LibraryFanficCheckStatus } from '@bookorbit/types';
+import { EMPTY_CONTENT_FILTER_RULES, type BookQuery, type FanficWatch, type LibraryFanficCheckStatus } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -12,6 +12,7 @@ import { FanficWatchService } from '../fanfic-watch/fanfic-watch.service';
 import { LibraryService } from '../library/library.service';
 import { UploadService } from '../upload/upload.service';
 import { buildEpub } from './epub/builder';
+import { FANFIC_DETECT_BATCH_SIZE } from './fanfic-detect.schedule';
 import { FanficFieldsService } from './fanfic-fields.service';
 import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
@@ -332,10 +333,90 @@ export class FanficScrapeService {
   }
 
   /**
-   * Light-meta detect only: set update-available flags; never queue Nest Pull.
-   * Library checks pass the listed watch + sourceUrl to skip per-book Link/DB re-resolve.
+   * Nest scheduled detect over all enabled watches (user-scoped rows, batched).
+   * Reuses report-update → inbox / badges / auto-pull queue. Nest is source of truth.
    */
-  private async checkLightOnly(bookId: number, user: RequestUser, opts?: { watch?: FanficWatch; sourceUrl?: string }) {
+  async runScheduledDetect(): Promise<{ checked: number; updatesFound: number; failed: number }> {
+    const event = 'fanfic_scrape.detect_schedule_run';
+    const wallStarted = Date.now();
+    let checked = 0;
+    let updatesFound = 0;
+    let failed = 0;
+    let afterId: number | undefined;
+    let batch = 0;
+
+    this.logger.log(`[${event}] [start] batchSize=${FANFIC_DETECT_BATCH_SIZE} - scheduled detect batch loop started`);
+
+    for (;;) {
+      const page = await this.fanficWatch.listEnabledForScheduledDetect({ limit: FANFIC_DETECT_BATCH_SIZE, afterId });
+      if (page.length === 0) break;
+      batch += 1;
+      const sorted = [...page].sort((a, b) => sourcePollOrder(a.watch.site) - sourcePollOrder(b.watch.site) || a.watch.bookId - b.watch.bookId);
+      afterId = Math.max(...page.map((entry) => entry.watch.id));
+
+      const hasAo3 = sorted.some((entry) => entry.watch.site === 'ao3' || /archiveofourown\.org/i.test(entry.watch.sourceUrl ?? ''));
+      if (hasAo3) await this.adapters.warmAo3Connection(LIGHT_META_AO3_WARMUP_TIMEOUT_MS);
+
+      let ao3ConsecutiveFailures = 0;
+      let ao3CircuitOpen = false;
+
+      for (let i = 0; i < sorted.length; i++) {
+        const { userId, watch } = sorted[i]!;
+        const user = systemActorForWatchOwner(userId);
+        const isAo3 = watch.site === 'ao3' || /archiveofourown\.org/i.test(watch.sourceUrl ?? '');
+        let didNetworkFetch = false;
+        const itemStarted = Date.now();
+
+        if (isAo3 && ao3CircuitOpen) {
+          failed += 1;
+          this.logger.warn(
+            `[${event}] [fail] bookId=${watch.bookId} userId=${userId} durationMs=0 errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 failures" - scheduled detect item skipped`,
+          );
+        } else {
+          didNetworkFetch = true;
+          try {
+            const result = await this.checkLightOnly(watch.bookId, user, {
+              watch,
+              sourceUrl: watch.sourceUrl,
+              queueAutoPull: true,
+            });
+            checked += 1;
+            if (result.updateAvailable) updatesFound += 1;
+            if (isAo3) ao3ConsecutiveFailures = 0;
+            this.logger.log(
+              `[${event}] [end] bookId=${watch.bookId} userId=${userId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - scheduled detect item completed`,
+            );
+          } catch (error) {
+            failed += 1;
+            if (isAo3 && this.isTransientAo3LightFailure(error)) {
+              ao3ConsecutiveFailures += 1;
+              if (ao3ConsecutiveFailures >= LIGHT_META_AO3_CIRCUIT_FAILURES) ao3CircuitOpen = true;
+            } else if (isAo3) {
+              ao3ConsecutiveFailures = 0;
+            }
+            this.logger.warn(
+              `[${event}] [fail] bookId=${watch.bookId} userId=${userId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - scheduled detect item failed`,
+            );
+          }
+        }
+
+        if (didNetworkFetch && i < sorted.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
+      }
+
+      if (page.length < FANFIC_DETECT_BATCH_SIZE) break;
+    }
+
+    this.logger.log(
+      `[${event}] [end] batches=${batch} checked=${checked} updatesFound=${updatesFound} failed=${failed} durationMs=${Date.now() - wallStarted} - scheduled detect batch loop completed`,
+    );
+    return { checked, updatesFound, failed };
+  }
+
+  /**
+   * Light-meta detect only: set update-available flags.
+   * Library header checks pass queueAutoPull=false; scheduled detect leaves auto-pull on.
+   */
+  private async checkLightOnly(bookId: number, user: RequestUser, opts?: { watch?: FanficWatch; sourceUrl?: string; queueAutoPull?: boolean }) {
     const watch = opts?.watch ?? (await this.fanficWatch.getForBook(bookId, user));
     if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
     const sourceUrl = (opts?.sourceUrl?.trim() || (await this.fanficWatch.resolveLiveSourceUrl(bookId, user))).trim();
@@ -352,7 +433,7 @@ export class FanficScrapeService {
         site: meta.source,
         unchanged: !isUpdateAvailable(meta, watch),
       },
-      { queueAutoPull: false },
+      { queueAutoPull: opts?.queueAutoPull === true },
     );
   }
 
@@ -465,4 +546,23 @@ export class FanficScrapeService {
       return null;
     }
   }
+}
+
+/** System actor for scheduled detect: owner userId + superuser so library ACL checks pass. */
+function systemActorForWatchOwner(userId: number): RequestUser {
+  return {
+    id: userId,
+    username: `fanfic-detect-${userId}`,
+    name: 'Fanfic detect',
+    email: null,
+    active: true,
+    isSuperuser: true,
+    isDefaultPassword: false,
+    tokenVersion: 0,
+    settings: {},
+    avatarUrl: null,
+    provisioningMethod: 'local',
+    permissions: [],
+    contentFilters: EMPTY_CONTENT_FILTER_RULES,
+  };
 }

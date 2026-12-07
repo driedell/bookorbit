@@ -30,9 +30,11 @@ import {
   API_KEY_MANAGED_SETTING_KEYS,
   APP_SETTING_KEYS,
   BOOK_DOCK_MANAGED_SETTING_KEYS,
+  DEFAULT_FANFIC_DETECT_INTERVAL,
   DEFAULT_LIBRARY_ACCESS_CONFIG,
   DEFAULT_OIDC_CONFIG,
   MAX_API_KEY_LIFETIME_CAP_DAYS,
+  type FanficDetectInterval,
   MAX_AUDIT_RETENTION_DAYS,
   type OidcFullConfig,
 } from '../../common/constants/app-settings.constants';
@@ -476,6 +478,29 @@ export class AppSettingsService {
     const size = row?.value ? parseInt(row.value, 10) : DEFAULT_MAX_UPLOAD_SIZE_MB;
     return isNaN(size) || size <= 0 ? DEFAULT_MAX_UPLOAD_SIZE_MB : Math.min(size, HARD_MAX_UPLOAD_SIZE_MB);
   }
+
+  async getFanficDetectInterval(): Promise<FanficDetectInterval> {
+    const row = await this.repo.findByKey(APP_SETTING_KEYS.FANFIC_DETECT_INTERVAL);
+    return parseFanficDetectInterval(row?.value);
+  }
+
+  async setFanficDetectInterval(interval: FanficDetectInterval): Promise<FanficDetectInterval> {
+    await this.repo.upsert(APP_SETTING_KEYS.FANFIC_DETECT_INTERVAL, interval);
+    this.clearRuntimeSettingCache(APP_SETTING_KEYS.FANFIC_DETECT_INTERVAL);
+    return interval;
+  }
+
+  async getFanficDetectLastRunAt(): Promise<Date | null> {
+    const row = await this.repo.findByKey(APP_SETTING_KEYS.FANFIC_DETECT_LAST_RUN_AT);
+    if (!row?.value) return null;
+    const parsed = new Date(row.value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  async setFanficDetectLastRunAt(at: Date): Promise<void> {
+    await this.repo.upsert(APP_SETTING_KEYS.FANFIC_DETECT_LAST_RUN_AT, at.toISOString());
+    this.clearRuntimeSettingCache(APP_SETTING_KEYS.FANFIC_DETECT_LAST_RUN_AT);
+  }
 }
 
 function parseAutoFinalizeMetadataMode(value: string | undefined): BookDockAutoFinalizeMetadataMode {
@@ -492,6 +517,11 @@ function parseOptionalPositiveInt(value: string | undefined): number | null {
 function parseAutoFinalizeThreshold(value: string | undefined): number {
   const parsed = parseInt(value ?? '85', 10);
   return Number.isInteger(parsed) && parsed >= 50 && parsed <= 100 ? parsed : 85;
+}
+
+function parseFanficDetectInterval(value: string | undefined): FanficDetectInterval {
+  if (value === 'weekly' || value === 'off' || value === 'daily') return value;
+  return DEFAULT_FANFIC_DETECT_INTERVAL;
 }
 
 function mergeOidcConfig(base: OidcFullConfig, patch: Partial<OidcFullConfig>): OidcFullConfig {
