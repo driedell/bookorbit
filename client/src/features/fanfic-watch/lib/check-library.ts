@@ -75,7 +75,7 @@ async function pollUntilSettled(libraryId: number, initial?: LibraryFanficCheckS
       await sleep(POLL_MS)
       status = await fetchLibraryCheckStatus(libraryId)
       applyLibraryFanficCheckProgress(status)
-      // When a book leaves pending, drop Checking and restore Update / Ready / none from watches.
+      // When a book leaves pending, drop Checking and restore Update / New / none from watches.
       if (status.checked !== lastChecked || status.pendingBookIds.length !== lastPendingCount) {
         lastChecked = status.checked
         lastPendingCount = status.pendingBookIds.length

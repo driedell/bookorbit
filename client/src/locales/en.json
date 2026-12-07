@@ -20737,7 +20737,7 @@
     "pullInProgress": "Pull in progress on the server.",
     "dismiss": "Dismiss",
     "badge": "Update",
-    "badgeDownloaded": "Ready",
+    "badgeDownloaded": "New",
     "badgeChecking": "Checking",
     "enabledToast": "Watching for updates",
     "disabledToast": "Stopped watching",

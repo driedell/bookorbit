@@ -25,16 +25,16 @@ const testId = computed(() => {
   if (props.kind === 'downloaded') return 'fanfic-downloaded-badge'
   return 'fanfic-new-chapters-badge'
 })
-/** Ready uses --info (not muted --accent) so List/Table chips read as clearly as Update. */
+/** NEW = success green; UPDATE = warning orange (grid solid + list/table soft chips). */
 const softClass = computed(() => {
   if (props.kind === 'checking') return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-muted text-muted-foreground'
-  if (props.kind === 'downloaded') return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-info/15 text-info'
-  return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-primary/15 text-primary'
+  if (props.kind === 'downloaded') return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-success/15 text-success'
+  return 'text-[10px] tracking-wider px-1.5 py-0.5 bg-warning/15 text-warning'
 })
 const solidClass = computed(() => {
   if (props.kind === 'checking') return 'text-[9px] px-1.5 py-0.5 bg-muted/90 text-muted-foreground'
-  if (props.kind === 'downloaded') return 'text-[9px] px-1.5 py-0.5 bg-info/95 text-info-foreground'
-  return 'text-[9px] px-1.5 py-0.5 bg-primary/95 text-primary-foreground'
+  if (props.kind === 'downloaded') return 'text-[9px] px-1.5 py-0.5 bg-success/95 text-success-foreground'
+  return 'text-[9px] px-1.5 py-0.5 bg-warning/95 text-warning-foreground'
 })
 </script>
 

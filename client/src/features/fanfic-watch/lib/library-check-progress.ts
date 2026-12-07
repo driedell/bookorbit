@@ -32,7 +32,7 @@ export function setLibraryFanficCheckBusy(busy: boolean) {
 
 /**
  * Apply Nest progress: only books still in `pendingBookIds` (plus current) show Checking.
- * Finished books clear immediately so Update / Ready / none can show again.
+ * Finished books clear immediately so Update / New / none can show again.
  */
 export function applyLibraryFanficCheckProgress(status: Pick<LibraryFanficCheckStatus, 'status' | 'pendingBookIds' | 'currentBookId'>) {
   if (status.status !== 'running') {
