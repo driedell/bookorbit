@@ -6,6 +6,7 @@ import { CustomMetadataModule } from '../custom-metadata/custom-metadata.module'
 import { FanficWatchModule } from '../fanfic-watch/fanfic-watch.module';
 import { LibraryModule } from '../library/library.module';
 import { UploadModule } from '../upload/upload.module';
+import { FanficDetectQueueRepository } from './fanfic-detect-queue.repository';
 import { FanficDetectSchedulerService } from './fanfic-detect.scheduler.service';
 import { FanficFieldsService } from './fanfic-fields.service';
 import { FanficScrapeController } from './fanfic-scrape.controller';
@@ -23,7 +24,14 @@ import { FicHubClient } from './fichub/fichub.client';
     forwardRef(() => FanficWatchModule),
   ],
   controllers: [FanficScrapeController],
-  providers: [FicHubClient, FanficSiteAdapterService, FanficFieldsService, FanficScrapeService, FanficDetectSchedulerService],
+  providers: [
+    FicHubClient,
+    FanficSiteAdapterService,
+    FanficFieldsService,
+    FanficDetectQueueRepository,
+    FanficScrapeService,
+    FanficDetectSchedulerService,
+  ],
   exports: [FanficScrapeService, FanficFieldsService, FanficSiteAdapterService],
 })
 export class FanficScrapeModule {}

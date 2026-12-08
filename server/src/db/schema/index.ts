@@ -31,6 +31,7 @@ export * from './request-indexers';
 export * from './request-indexer-managers';
 export * from './file-write';
 export * from './fanfic-watches';
+export * from './fanfic-detect-queue';
 export * from './email-templates';
 export * from './email-providers';
 export * from './email-recipients';

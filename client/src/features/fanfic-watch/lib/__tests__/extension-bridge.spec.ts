@@ -5,12 +5,14 @@ import {
   FANFIC_ASSIST_LIGHT_META,
   FANFIC_DRAIN_PENDING_PULLS,
   FANFIC_PULL_UPDATE,
+  FANFIC_SCAN,
   ensureExtensionHelloListener,
   getChromeExtensionId,
   setChromeExtensionId,
   wakeExtensionAssistLightMeta,
   wakeExtensionPendingPullDrain,
   wakeExtensionPullUpdate,
+  wakeExtensionScan,
 } from '../extension-bridge'
 
 describe('extension-bridge', () => {
@@ -123,5 +125,20 @@ describe('extension-bridge', () => {
       libraryId: 3,
       items: [{ bookId: 9, sourceUrl: 'https://archiveofourown.org/works/1', site: 'ao3' }],
     })
+  })
+
+  it('wakes FANFIC_SCAN with optional libraryId', () => {
+    setChromeExtensionId('ext-id')
+    const ok = wakeExtensionScan({ libraryId: 12 })
+    expect(ok).toBe(true)
+    expect(sendMessage.mock.calls[0]?.[1]).toEqual({
+      type: FANFIC_SCAN,
+      libraryId: 12,
+    })
+  })
+
+  it('wakeExtensionScan returns false without extension id', () => {
+    expect(wakeExtensionScan({ libraryId: 1 })).toBe(false)
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 })

@@ -128,6 +128,61 @@ export type LibraryFanficCheckStatus = {
   startedAt: string | null;
   finishedAt: string | null;
   failures: Array<{ bookId: number; error: string }>;
-  /** AO3 watches that hit 429/timeout; BookOrbit wakes the extension to assist. */
+  /**
+   * Legacy AO3 Nest-assist list. Hybrid Scan leaves this empty; light-meta runs in the extension.
+   * Kept so older clients still parse the payload.
+   */
   assistNeeded: LibraryFanficAssistNeeded[];
+  /**
+   * True while a hybrid Scan job is waiting on a paired extension (or claim worker)
+   * to POST report-update / complete for pending watches.
+   */
+  waitingForExtension: boolean;
+};
+
+/** One light-meta check claimed by a paired extension from Nest's deferred detect queue. */
+export type FanficDetectClaimItem = {
+  claimId: number;
+  watchId: number;
+  bookId: number;
+  libraryId: number;
+  sourceUrl: string;
+  site: FanficSite;
+  reason: "scheduled" | "manual_scan";
+  leaseExpiresAt: string;
+};
+
+export type FanficDetectClaimResponse = {
+  items: FanficDetectClaimItem[];
+  /** ISO-8601 shared lease end for this claim batch. */
+  leaseExpiresAt: string | null;
+};
+
+export type FanficDetectClaimRequest = {
+  /** Max items to lease (server-capped). */
+  limit?: number;
+  /** Optional library scope (manual Scan / library-filtered claim). */
+  libraryId?: number;
+  /** Soft lease hint in seconds (server clamps). */
+  leaseSeconds?: number;
+};
+
+export type FanficDetectCompleteRequest = {
+  /** Preferred: claim id from POST /fanfic-detect/claim. */
+  claimId?: number;
+  /** Fallback when claimId unknown: complete the active queue row for this book. */
+  bookId?: number;
+  /** When false, marks the claim failed without requiring report-update. */
+  ok?: boolean;
+  error?: string | null;
+};
+
+/** Optional Checking progress while the extension runs light-meta (POST /fanfic-detect/progress). */
+export type FanficDetectProgressRequest = {
+  libraryId: number;
+  currentBookId?: number | null;
+  pendingBookIds?: number[];
+  checked?: number;
+  updatesFound?: number;
+  failed?: number;
 };

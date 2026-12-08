@@ -334,10 +334,12 @@ export class FanficWatchService {
           ...(dto.updatedAt !== undefined ? { baselineUpdatedAt: dto.updatedAt ? new Date(dto.updatedAt) : null } : {}),
           ...(dto.wordCount !== undefined ? { baselineWordCount: dto.wordCount } : {}),
         });
+        const watch = this.toWatch(row, placement);
+        await this.noteExtensionDetectProgress(bookId, user, watch);
         this.logger.log(
           `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=false seededBaseline=true durationMs=${Date.now() - startedAt} - report fanfic update completed`,
         );
-        return this.toWatch(row, placement);
+        return watch;
       }
 
       // Server owns advance detection. Client `unchanged` is advisory only; a baseline PUT
@@ -348,10 +350,12 @@ export class FanficWatchService {
           lastCheckedAt: now,
           ...remotePatch,
         });
+        const watch = this.toWatch(row, placement);
+        await this.noteExtensionDetectProgress(bookId, user, watch);
         this.logger.log(
           `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=false durationMs=${Date.now() - startedAt} - report fanfic update completed`,
         );
-        return this.toWatch(row, placement);
+        return watch;
       }
 
       const dismissed = this.isDismissed(existing, dto);
@@ -415,15 +419,38 @@ export class FanficWatchService {
         this.scheduleServerPull(bookId, user);
       }
 
+      const watch = this.toWatch(row, placement);
+      await this.noteExtensionDetectProgress(bookId, user, watch);
       this.logger.log(
         `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=true notified=${shouldNotify} autoQueuedPull=${shouldAutoQueuePull} clientUnchanged=${dto.unchanged === true} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
       );
-      return this.toWatch(row, placement);
+      return watch;
     } catch (error) {
       this.logger.error(
         `[${event}] [fail] bookId=${bookId} userId=${user.id} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - report fanfic update failed`,
       );
       throw error;
+    }
+  }
+
+  /** Advance hybrid library Scan job + detect-queue ack when extension POSTs report-update. */
+  private async noteExtensionDetectProgress(bookId: number, user: RequestUser, watch: FanficWatch): Promise<void> {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { FanficScrapeService } = require('../fanfic-scrape/fanfic-scrape.service') as {
+        FanficScrapeService: new (...args: never[]) => {
+          noteDetectResult: (bookId: number, user: RequestUser, opts: { libraryId: number; updateAvailable: boolean }) => Promise<void>;
+        };
+      };
+      const scrape = this.moduleRef.get(FanficScrapeService, { strict: false });
+      await scrape?.noteDetectResult(bookId, user, {
+        libraryId: watch.libraryId,
+        updateAvailable: watch.updateAvailable,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `[fanfic_watch.report_update] [fail] bookId=${bookId} userId=${user.id} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - could not advance library Scan progress`,
+      );
     }
   }
 

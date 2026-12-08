@@ -1317,6 +1317,13 @@
       "when": 1796800000005,
       "tag": "0187_fanfic_watch_new_content_unread",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1796272041240,
+      "tag": "0187_fanfic_detect_queue",
+      "breakpoints": true
     }
   ]
 }

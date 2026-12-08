@@ -1,5 +1,5 @@
-import { Transform } from 'class-transformer';
-import { IsBoolean, IsOptional } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsInt, IsOptional, Min } from 'class-validator';
 
 function toOptionalBoolean(value: unknown): boolean | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -28,4 +28,11 @@ export class ListFanficWatchesQueryDto {
   @Transform(({ value }) => toOptionalBoolean(value))
   @IsBoolean()
   pendingPull?: boolean;
+
+  /** Scope watches to one library (extension Scan / light-meta list). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  libraryId?: number;
 }

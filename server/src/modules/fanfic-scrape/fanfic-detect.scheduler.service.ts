@@ -17,7 +17,7 @@ export class FanficDetectSchedulerService {
     private readonly scrape: FanficScrapeService,
   ) {}
 
-  /** Nest owns daily/weekly light-meta detect; Chrome alarms are not required. */
+  /** Nest enqueues due watches; paired extensions claim + run browser light-meta. */
   @SystemCron(CronExpression.EVERY_DAY_AT_3AM)
   async runScheduledDetect(): Promise<void> {
     if (this.running) {
@@ -34,12 +34,12 @@ export class FanficDetectSchedulerService {
     this.running = true;
     const event = 'fanfic_scrape.detect_schedule';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] interval=${interval} - scheduled fanfic detect started`);
+    this.logger.log(`[${event}] [start] interval=${interval} mode=claim_queue - scheduled fanfic detect enqueue started`);
     try {
       const summary = await this.scrape.runScheduledDetect();
       await this.appSettings.setFanficDetectLastRunAt(new Date());
       this.logger.log(
-        `[${event}] [end] interval=${interval} checked=${summary.checked} updatesFound=${summary.updatesFound} failed=${summary.failed} durationMs=${Date.now() - startedAt} - scheduled fanfic detect completed`,
+        `[${event}] [end] interval=${interval} enqueued=${summary.enqueued} durationMs=${Date.now() - startedAt} - scheduled fanfic detect enqueue completed`,
       );
     } catch (error) {
       this.logger.error(

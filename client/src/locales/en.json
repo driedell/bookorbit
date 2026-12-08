@@ -13394,7 +13394,9 @@
         "done": "{checked, plural, one {Scanned # watched book} other {Scanned # watched books}}. {updates, plural, one {# update available} other {# updates available}}.",
         "doneWithFailures": "{checked, plural, one {Scanned # watched book} other {Scanned # watched books}}. {updates, plural, one {# update available} other {# updates available}}. {failed, plural, one {# failed} other {# failed}}.",
         "allFailed": "Could not scan FanFics ({failed, plural, one {# book} other {# books}} failed).",
-        "failed": "Could not scan FanFics."
+        "failed": "Could not scan FanFics.",
+        "waitingForExtension": "Scan needs the BookOrbit browser extension. Waiting until it is available (or claims this queue).",
+        "needsExtension": "Scan could not finish: no paired browser extension ran light-meta. Install/reload the extension, then try again."
       },
       "viewModes": "View mode",
       "legend": "Volume colours"

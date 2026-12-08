@@ -144,6 +144,8 @@ export type FanficRuntimeMessage =
    * resolve them from GET fanfic-watch / pendingPull queue.
    */
   | { type: 'FANFIC_PULL_UPDATE'; bookId: number; linkUrl?: string; libraryId?: number }
+  /** BookOrbit library Scan FanFics → extension-owned light-meta. */
+  | { type: 'FANFIC_SCAN'; libraryId?: number }
   | { type: 'FANFIC_GET_POLL_STATUS' }
   | { type: 'FANFIC_GET_PULL_PROGRESS'; bookId?: number }
   | { type: 'FANFIC_SET_POLL_INTERVAL'; pollInterval: PollInterval };

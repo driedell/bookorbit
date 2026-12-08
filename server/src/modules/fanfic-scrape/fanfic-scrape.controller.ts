@@ -9,7 +9,10 @@ import { ResolvesMergedBook } from '../../common/decorators/resolves-merged-book
 import type { RequestUser } from '../../common/types/request-user';
 import { ASSISTED_IMPORT_BODY_LIMIT_BYTES, AssistedFanficImportDto } from './dto/assisted-import.dto';
 import { ASSISTED_LIGHT_META_BODY_LIMIT_BYTES, AssistedLightMetaDto } from './dto/assisted-light-meta.dto';
+import { ClaimFanficDetectDto } from './dto/claim-fanfic-detect.dto';
+import { CompleteFanficDetectDto } from './dto/complete-fanfic-detect.dto';
 import { ImportFromLinkDto } from './dto/import-from-link.dto';
+import { ProgressFanficDetectDto } from './dto/progress-fanfic-detect.dto';
 import { FanficScrapeService } from './fanfic-scrape.service';
 
 @Controller()
@@ -67,5 +70,26 @@ export class FanficScrapeController {
   @RequireLibraryAccess('viewer')
   startLibraryCheck(@Param('libraryId', ParseIntPipe) libraryId: number, @CurrentUser() user: RequestUser) {
     return this.scrape.startLibraryCheck(libraryId, user);
+  }
+
+  /** Extension claims a leased batch of deferred light-meta checks. */
+  @Post('fanfic-detect/claim')
+  @HttpCode(HttpStatus.OK)
+  claimDetect(@Body() dto: ClaimFanficDetectDto, @CurrentUser() user: RequestUser) {
+    return this.scrape.claimDetectBatch(user, dto);
+  }
+
+  /** Optional ack when light-meta failed without report-update (success is usually report-update). */
+  @Post('fanfic-detect/complete')
+  @HttpCode(HttpStatus.OK)
+  completeDetect(@Body() dto: CompleteFanficDetectDto, @CurrentUser() user: RequestUser) {
+    return this.scrape.completeDetectClaim(user, dto);
+  }
+
+  /** Optional Checking progress while the extension runs Scan / claim work. */
+  @Post('fanfic-detect/progress')
+  @HttpCode(HttpStatus.OK)
+  progressDetect(@Body() dto: ProgressFanficDetectDto, @CurrentUser() user: RequestUser) {
+    return this.scrape.applyDetectProgress(user, dto);
   }
 }

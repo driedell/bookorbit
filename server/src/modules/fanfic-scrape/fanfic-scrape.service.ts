@@ -1,9 +1,10 @@
-import { BadRequestException, HttpException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
 import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EMPTY_CONTENT_FILTER_RULES, type BookQuery, type FanficWatch, type LibraryFanficCheckStatus } from '@bookorbit/types';
+import { randomUUID } from 'node:crypto';
+import { type BookQuery, type FanficDetectClaimResponse, type FanficSite, type LibraryFanficCheckStatus } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -15,9 +16,20 @@ import { ao3NavigateUrl } from './ao3/fetch-url';
 import { buildAssistedWorkSnapshot } from './assisted/build-assisted-snapshot';
 import type { AssistedFanficImportDto } from './dto/assisted-import.dto';
 import type { AssistedLightMetaDto } from './dto/assisted-light-meta.dto';
+import type { ClaimFanficDetectDto } from './dto/claim-fanfic-detect.dto';
+import type { CompleteFanficDetectDto } from './dto/complete-fanfic-detect.dto';
 import type { ImportFromLinkDto } from './dto/import-from-link.dto';
+import type { ProgressFanficDetectDto } from './dto/progress-fanfic-detect.dto';
 import { buildEpub, type EpubBuildResult } from './epub/builder';
-import { FANFIC_DETECT_BATCH_SIZE } from './fanfic-detect.schedule';
+import {
+  FANFIC_DETECT_BATCH_SIZE,
+  FANFIC_DETECT_CLAIM_BATCH_SIZE,
+  FANFIC_DETECT_CLAIM_LEASE_MAX_S,
+  FANFIC_DETECT_CLAIM_LEASE_MIN_S,
+  FANFIC_DETECT_CLAIM_LEASE_MS,
+  FANFIC_LIBRARY_SCAN_TIMEOUT_MS,
+} from './fanfic-detect.schedule';
+import { FanficDetectQueueRepository } from './fanfic-detect-queue.repository';
 import { FanficFieldsService } from './fanfic-fields.service';
 import { FanficSiteAdapterService } from './fanfic-site-adapter.service';
 import { FicHubClient } from './fichub/fichub.client';
@@ -26,20 +38,11 @@ import { snapshotFromFicHubMeta } from './fichub/snapshot-from-fichub';
 import { LINK_FIELD_LABEL } from './metadata/desired-fields';
 import { mapWorkToMetadata } from './metadata/map-work';
 import { canonicalizeFanficUrl } from './sites/canonical-url';
-import { sleep } from './sites/dom';
 import type { ScrapeProgressFn } from './sites/scrape-progress';
 import type { WorkSnapshot } from './sites/types';
 import { lightMetaFromAo3Html } from './update/ao3-light-html';
 import { isUpdateAvailable, toBookOrbitUpdatedAt } from './update/compare';
-import {
-  LIGHT_META_AO3_429_RETRIES,
-  LIGHT_META_AO3_CIRCUIT_FAILURES,
-  LIGHT_META_AO3_WARMUP_TIMEOUT_MS,
-  LIGHT_META_LIBRARY_GAP_MS,
-  ao3LibraryRateLimitWaitMs,
-  gapBeforeNextFetch,
-  sourcePollOrder,
-} from './update/politeness';
+import { sourcePollOrder } from './update/politeness';
 
 export type { ImportFromLinkDto };
 
@@ -59,6 +62,7 @@ function idleLibraryCheckStatus(libraryId: number): LibraryFanficCheckStatus {
     finishedAt: null,
     failures: [],
     assistNeeded: [],
+    waitingForExtension: false,
   };
 }
 
@@ -68,12 +72,14 @@ export class FanficScrapeService {
   private readonly pullInFlight = new Set<string>();
   /** In-memory library light-check jobs keyed by `userId:libraryId`. */
   private readonly libraryChecks = new Map<string, LibraryFanficCheckStatus>();
+  private readonly libraryCheckTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly adapters: FanficSiteAdapterService,
     private readonly fields: FanficFieldsService,
     private readonly uploads: UploadService,
     private readonly fichub: FicHubClient,
+    private readonly detectQueue: FanficDetectQueueRepository,
     @Inject(forwardRef(() => BookService)) private readonly books: BookService,
     private readonly libraries: LibraryService,
     @Inject(forwardRef(() => FanficWatchService)) private readonly fanficWatch: FanficWatchService,
@@ -216,9 +222,9 @@ export class FanficScrapeService {
   }
 
   /**
-   * Library header “Scan FanFics”: start (or resume reporting) a background light-meta
-   * pass for every enabled Watch+Link. Flags update-available only; never queues Pull/EPUB.
-   * Returns immediately with progress so the client can poll + show per-book Checking badges.
+   * Library header “Scan FanFics”: enqueue watches for extension light-meta (claim queue),
+   * track an in-memory job, and wait for report-update / complete / progress.
+   * Nest does not scrape site light-meta on this path. Never queues Pull/EPUB here.
    */
   async startLibraryCheck(libraryId: number, user: RequestUser): Promise<LibraryFanficCheckStatus> {
     const lockKey = `${user.id}:${libraryId}`;
@@ -236,7 +242,7 @@ export class FanficScrapeService {
     const startedAt = new Date().toISOString();
     const status: LibraryFanficCheckStatus = {
       libraryId,
-      status: 'running',
+      status: watches.length === 0 ? 'completed' : 'running',
       total: watches.length,
       checked: 0,
       updatesFound: 0,
@@ -244,247 +250,286 @@ export class FanficScrapeService {
       pendingBookIds: [...pendingBookIds],
       currentBookId: pendingBookIds[0] ?? null,
       startedAt,
-      finishedAt: null,
+      finishedAt: watches.length === 0 ? startedAt : null,
       failures: [],
       assistNeeded: [],
+      waitingForExtension: watches.length > 0,
     };
     this.libraryChecks.set(lockKey, status);
 
-    void this.runLibraryCheck(libraryId, user, lockKey, watches).catch((error) => {
-      this.logger.error(
-        `[fanfic_scrape.check_library] [fail] libraryId=${libraryId} userId=${user.id} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - library light check crashed`,
-      );
-      const current = this.libraryChecks.get(lockKey);
-      if (current && current.status === 'running') {
-        current.status = 'completed';
-        current.finishedAt = new Date().toISOString();
-        current.pendingBookIds = [];
-        current.currentBookId = null;
-      }
-    });
+    const event = 'fanfic_scrape.check_library';
+    const wallStarted = Date.now();
+    this.logger.log(
+      `[${event}] [start] libraryId=${libraryId} userId=${user.id} total=${watches.length} mode=extension - library Scan FanFics started (extension light-meta)`,
+    );
 
+    let enqueued = 0;
+    for (const watch of watches) {
+      await this.detectQueue.upsertPending({
+        userId: user.id,
+        watchId: watch.id,
+        bookId: watch.bookId,
+        libraryId: watch.libraryId,
+        sourceUrl: watch.sourceUrl.trim(),
+        site: watch.site,
+        reason: 'manual_scan',
+      });
+      enqueued += 1;
+    }
+
+    if (watches.length > 0) this.armLibraryCheckTimeout(lockKey, libraryId, user.id);
+
+    this.logger.log(
+      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${watches.length} enqueued=${enqueued} waitingForExtension=${status.waitingForExtension} durationMs=${Date.now() - wallStarted} - library Scan FanFics enqueued for extension`,
+    );
     return status;
   }
 
-  private async runLibraryCheck(libraryId: number, user: RequestUser, lockKey: string, watches: FanficWatch[]): Promise<void> {
-    const event = 'fanfic_scrape.check_library';
-    const wallStarted = Date.now();
-    this.logger.log(`[${event}] [start] libraryId=${libraryId} userId=${user.id} total=${watches.length} - library light check started`);
-
+  /** Extension posts optional Checking progress while light-meta runs. */
+  applyDetectProgress(user: RequestUser, dto: ProgressFanficDetectDto): LibraryFanficCheckStatus {
+    const lockKey = `${user.id}:${dto.libraryId}`;
     const status = this.libraryChecks.get(lockKey);
-    if (!status) return;
-
-    const hasAo3 = watches.some((w) => w.site === 'ao3' || /archiveofourown\.org/i.test(w.sourceUrl ?? ''));
-    if (hasAo3) {
-      const warmMs = await this.adapters.warmAo3Connection(LIGHT_META_AO3_WARMUP_TIMEOUT_MS);
-      this.logger.log(`[${event}] [end] libraryId=${libraryId} warmAo3Ms=${warmMs} - ao3 connection warm completed`);
+    if (!status || status.status !== 'running') {
+      return status ?? idleLibraryCheckStatus(dto.libraryId);
     }
 
-    // Library Scan FanFics: try every AO3 book sequentially. No Ao3CircuitOpen skip.
-    for (let i = 0; i < watches.length; i++) {
-      const watch = watches[i]!;
-      status.currentBookId = watch.bookId;
-      // Include the book currently fetching so the client can show a Checking badge.
-      status.pendingBookIds = watches.slice(i).map((w) => w.bookId);
-      const itemStarted = Date.now();
-      const isAo3 = watch.site === 'ao3' || /archiveofourown\.org/i.test(watch.sourceUrl ?? '');
+    if (Array.isArray(dto.pendingBookIds)) {
+      status.pendingBookIds = dto.pendingBookIds.filter((id) => Number.isFinite(id) && id > 0).map((id) => Math.trunc(id));
+    }
+    if (dto.currentBookId !== undefined) {
+      status.currentBookId = dto.currentBookId == null ? null : Math.trunc(dto.currentBookId);
+    } else if (status.pendingBookIds.length > 0) {
+      status.currentBookId = status.pendingBookIds[0] ?? null;
+    }
+    if (typeof dto.checked === 'number') status.checked = dto.checked;
+    if (typeof dto.updatesFound === 'number') status.updatesFound = dto.updatesFound;
+    if (typeof dto.failed === 'number') status.failed = dto.failed;
+    status.waitingForExtension = false;
+    return status;
+  }
 
-      try {
-        const result = await this.checkLightOnlyWithAo3Pause(watch.bookId, user, {
-          watch,
-          sourceUrl: watch.sourceUrl,
-          isAo3,
-          logContext: { event, libraryId },
-        });
-        status.checked += 1;
-        if (result.updateAvailable) status.updatesFound += 1;
-        this.logger.log(
-          `[${event}] [end] libraryId=${libraryId} bookId=${watch.bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - library light check item completed`,
-        );
-      } catch (error) {
+  /**
+   * Called after report-update lands for a watched book: advance the library Scan job
+   * and mark any active detect-queue row completed.
+   */
+  async noteDetectResult(
+    bookId: number,
+    user: RequestUser,
+    opts: { libraryId: number; updateAvailable: boolean; failed?: boolean; error?: string },
+  ): Promise<void> {
+    await this.completeActiveQueueForBook(user.id, bookId, {
+      ok: opts.failed !== true,
+      error: opts.error ?? null,
+    });
+
+    const lockKey = `${user.id}:${opts.libraryId}`;
+    const status = this.libraryChecks.get(lockKey);
+    if (!status || status.status !== 'running') return;
+
+    const wasPending = status.pendingBookIds.includes(bookId);
+    if (!wasPending) return;
+
+    status.pendingBookIds = status.pendingBookIds.filter((id) => id !== bookId);
+    status.waitingForExtension = false;
+    if (opts.failed) {
+      status.failed += 1;
+      if (status.failures.length < 10) {
+        status.failures.push({ bookId, error: (opts.error ?? 'Needs browser assist').slice(0, 200) });
+      }
+    } else {
+      status.checked += 1;
+      if (opts.updateAvailable) status.updatesFound += 1;
+    }
+    status.currentBookId = status.pendingBookIds[0] ?? null;
+
+    if (status.pendingBookIds.length === 0) {
+      this.finishLibraryCheck(lockKey, status);
+    }
+  }
+
+  async claimDetectBatch(user: RequestUser, dto: ClaimFanficDetectDto): Promise<FanficDetectClaimResponse> {
+    const event = 'fanfic_scrape.detect_claim';
+    const startedAt = Date.now();
+    const limit = Math.max(1, Math.min(dto.limit ?? FANFIC_DETECT_CLAIM_BATCH_SIZE, FANFIC_DETECT_CLAIM_BATCH_SIZE));
+    const leaseSeconds = Math.max(
+      FANFIC_DETECT_CLAIM_LEASE_MIN_S,
+      Math.min(dto.leaseSeconds ?? Math.round(FANFIC_DETECT_CLAIM_LEASE_MS / 1000), FANFIC_DETECT_CLAIM_LEASE_MAX_S),
+    );
+    const leaseExpiresAt = new Date(Date.now() + leaseSeconds * 1000);
+    const claimToken = randomUUID().replace(/-/g, '');
+
+    this.logger.log(
+      `[${event}] [start] userId=${user.id} limit=${limit} libraryId=${dto.libraryId ?? 'all'} leaseSeconds=${leaseSeconds} - detect claim started`,
+    );
+
+    await this.detectQueue.releaseExpiredLeases();
+    const rows = await this.detectQueue.claimBatch({
+      userId: user.id,
+      limit,
+      libraryId: dto.libraryId,
+      claimToken,
+      leaseExpiresAt,
+    });
+
+    // Mark matching library Scan jobs as no longer idle-waiting once a claim lands.
+    for (const row of rows) {
+      const lockKey = `${user.id}:${row.libraryId}`;
+      const status = this.libraryChecks.get(lockKey);
+      if (status?.status === 'running') status.waitingForExtension = false;
+    }
+
+    this.logger.log(`[${event}] [end] userId=${user.id} claimed=${rows.length} durationMs=${Date.now() - startedAt} - detect claim completed`);
+
+    return {
+      leaseExpiresAt: rows.length > 0 ? leaseExpiresAt.toISOString() : null,
+      items: rows.map((row) => ({
+        claimId: row.id,
+        watchId: row.watchId,
+        bookId: row.bookId,
+        libraryId: row.libraryId,
+        sourceUrl: row.sourceUrl,
+        site: row.site as FanficSite,
+        reason: row.reason === 'manual_scan' ? 'manual_scan' : 'scheduled',
+        leaseExpiresAt: (row.leaseExpiresAt ?? leaseExpiresAt).toISOString(),
+      })),
+    };
+  }
+
+  async completeDetectClaim(user: RequestUser, dto: CompleteFanficDetectDto) {
+    if (dto.claimId == null && dto.bookId == null) {
+      throw new BadRequestException('claimId or bookId is required.');
+    }
+    const ok = dto.ok !== false;
+    const error = dto.error?.trim() || null;
+
+    let row =
+      dto.claimId != null ? await this.detectQueue.findById(dto.claimId) : await this.detectQueue.findActiveByUserAndBook(user.id, dto.bookId!);
+
+    if (!row || row.userId !== user.id) {
+      // Idempotent ack after report-update already closed the row.
+      if (ok && dto.bookId != null) {
+        return { claimId: dto.claimId ?? null, bookId: dto.bookId, status: 'completed' as const };
+      }
+      throw new NotFoundException('Detect claim not found.');
+    }
+
+    // Already terminal (e.g. report-update acked first): treat as success/no-op.
+    if (row.status === 'completed' || row.status === 'failed') {
+      return { claimId: row.id, bookId: row.bookId, status: row.status };
+    }
+
+    row = (await this.detectQueue.markTerminal(row.id, user.id, {
+      status: ok ? 'completed' : 'failed',
+      lastError: ok ? null : (error ?? 'Detect failed'),
+    }))!;
+
+    if (!ok) {
+      // Failures need an explicit complete: report-update is not sent.
+      await this.noteDetectResult(row.bookId, user, {
+        libraryId: row.libraryId,
+        updateAvailable: false,
+        failed: true,
+        error: error ?? 'Needs browser assist',
+      });
+    }
+    // Success path: library job advances when report-update lands (preferred).
+
+    return { claimId: row.id, bookId: row.bookId, status: row.status };
+  }
+
+  private async completeActiveQueueForBook(userId: number, bookId: number, opts: { ok: boolean; error?: string | null }): Promise<void> {
+    const active = await this.detectQueue.findActiveByUserAndBook(userId, bookId);
+    if (!active) return;
+    await this.detectQueue.markTerminal(active.id, userId, {
+      status: opts.ok ? 'completed' : 'failed',
+      lastError: opts.ok ? null : (opts.error ?? 'Detect failed'),
+    });
+  }
+
+  private armLibraryCheckTimeout(lockKey: string, libraryId: number, userId: number): void {
+    const existing = this.libraryCheckTimeouts.get(lockKey);
+    if (existing) clearTimeout(existing);
+    const handle = setTimeout(() => {
+      this.libraryCheckTimeouts.delete(lockKey);
+      const status = this.libraryChecks.get(lockKey);
+      if (!status || status.status !== 'running') return;
+      const pending = [...status.pendingBookIds];
+      for (const bookId of pending) {
+        status.pendingBookIds = status.pendingBookIds.filter((id) => id !== bookId);
         status.failed += 1;
         if (status.failures.length < 10) {
-          status.failures.push({
-            bookId: watch.bookId,
-            error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
-          });
+          status.failures.push({ bookId, error: 'Needs browser assist (Scan timed out waiting for extension)' });
         }
-        const sourceUrl = watch.sourceUrl?.trim() ?? '';
-        const needsAssist = Boolean(isAo3 && sourceUrl && this.isAo3AssistableFailure(error));
-        if (needsAssist) {
-          status.assistNeeded.push({ bookId: watch.bookId, sourceUrl, site: 'ao3' });
-        }
-        this.logger.warn(
-          `[${event}] [fail] libraryId=${libraryId} bookId=${watch.bookId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" assistNeeded=${needsAssist} - library light check item failed`,
-        );
       }
-      // Drop this book from Checking immediately; remaining ids keep their badges.
-      status.pendingBookIds = watches.slice(i + 1).map((w) => w.bookId);
-      status.currentBookId = watches[i + 1]?.bookId ?? null;
-      if (i < watches.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
-    }
+      status.waitingForExtension = pending.length > 0;
+      this.finishLibraryCheck(lockKey, status);
+      this.logger.warn(
+        `[fanfic_scrape.check_library] [fail] libraryId=${libraryId} userId=${userId} pendingTimedOut=${pending.length} - library Scan timed out waiting for extension`,
+      );
+    }, FANFIC_LIBRARY_SCAN_TIMEOUT_MS);
+    this.libraryCheckTimeouts.set(lockKey, handle);
+  }
 
+  private finishLibraryCheck(lockKey: string, status: LibraryFanficCheckStatus): void {
+    const timeout = this.libraryCheckTimeouts.get(lockKey);
+    if (timeout) {
+      clearTimeout(timeout);
+      this.libraryCheckTimeouts.delete(lockKey);
+    }
     status.status = 'completed';
     status.pendingBookIds = [];
     status.currentBookId = null;
     status.finishedAt = new Date().toISOString();
+    status.waitingForExtension = false;
     this.logger.log(
-      `[${event}] [end] libraryId=${libraryId} userId=${user.id} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} assistNeeded=${status.assistNeeded.length} durationMs=${Date.now() - wallStarted} - library light check completed`,
+      `[fanfic_scrape.check_library] [end] libraryId=${status.libraryId} total=${status.total} checked=${status.checked} updatesFound=${status.updatesFound} failed=${status.failed} - library Scan FanFics completed`,
     );
   }
 
   /**
-   * Light-meta with AO3 429 pause/resume: wait (Retry-After or default), retry same book,
-   * then continue the batch. Does not open the AO3 skip-circuit on 429 alone.
+   * Scheduled detect: enqueue due watches into the deferred claim queue for paired extensions.
+   * Nest does not scrape AO3/FFN/Wattpad light-meta on this path (claim + report-update instead).
    */
-  private async checkLightOnlyWithAo3Pause(
-    bookId: number,
-    user: RequestUser,
-    opts: {
-      watch: FanficWatch;
-      sourceUrl: string | null | undefined;
-      queueAutoPull?: boolean;
-      isAo3: boolean;
-      logContext: { event: string; libraryId?: number; userId?: number };
-    },
-  ) {
-    const maxAttempts = opts.isAo3 ? 1 + LIGHT_META_AO3_429_RETRIES : 1;
-    let lastError: unknown;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        return await this.checkLightOnly(bookId, user, {
-          watch: opts.watch,
-          sourceUrl: opts.sourceUrl,
-          queueAutoPull: opts.queueAutoPull,
-        });
-      } catch (error) {
-        lastError = error;
-        if (!opts.isAo3 || !this.isAo3RateLimitedError(error) || attempt >= maxAttempts) throw error;
-        const waitMs = ao3LibraryRateLimitWaitMs(this.retryAfterMsFromError(error));
-        const libraryBit = opts.logContext.libraryId != null ? ` libraryId=${opts.logContext.libraryId}` : '';
-        const userBit = opts.logContext.userId != null ? ` userId=${opts.logContext.userId}` : '';
-        this.logger.warn(
-          `[${opts.logContext.event}] [start]${libraryBit}${userBit} bookId=${bookId} pauseMs=${waitMs} attempt=${attempt}/${maxAttempts} - AO3 rate-limited; pausing before retry`,
-        );
-        await sleep(waitMs);
-      }
-    }
-    throw lastError instanceof Error ? lastError : new Error(String(lastError));
-  }
-
-  private isAo3RateLimitedError(error: unknown): boolean {
-    if (error instanceof HttpException && error.getStatus() === 429) return true;
-    const message = error instanceof Error ? error.message : String(error);
-    return /\(429\)|rate-?limit/i.test(message);
-  }
-
-  /** Hard AO3 failures that may open the skip-circuit (not 429). */
-  private isHardAo3LightFailure(error: unknown): boolean {
-    if (this.isAo3RateLimitedError(error)) return false;
-    const message = error instanceof Error ? error.message : String(error);
-    if (/aborted due to timeout|TimeoutError|The operation was aborted/i.test(message)) return true;
-    if (/bot servers are currently overloaded/i.test(message)) return true;
-    return false;
-  }
-
-  /** AO3 Scan failures where the extension can retry with the user's browser cookies. */
-  private isAo3AssistableFailure(error: unknown): boolean {
-    if (this.isAo3RateLimitedError(error)) return true;
-    if (this.isHardAo3LightFailure(error)) return true;
-    const message = error instanceof Error ? error.message : String(error);
-    return /ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|fetch failed|network|unreachable|getaddrinfo/i.test(message);
-  }
-
-  private retryAfterMsFromError(error: unknown): number | undefined {
-    if (!(error instanceof HttpException)) return undefined;
-    const body = error.getResponse();
-    if (typeof body === 'object' && body && 'retryAfterMs' in body) {
-      const value = (body as { retryAfterMs?: unknown }).retryAfterMs;
-      if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
-    }
-    return undefined;
-  }
-
-  /**
-   * Nest scheduled detect over all enabled watches (user-scoped rows, batched).
-   * Reuses report-update → inbox / badges / auto-pull queue. Nest is source of truth.
-   */
-  async runScheduledDetect(): Promise<{ checked: number; updatesFound: number; failed: number }> {
+  async runScheduledDetect(): Promise<{ checked: number; updatesFound: number; failed: number; enqueued: number }> {
     const event = 'fanfic_scrape.detect_schedule_run';
     const wallStarted = Date.now();
-    let checked = 0;
-    let updatesFound = 0;
-    let failed = 0;
+    let enqueued = 0;
     let afterId: number | undefined;
     let batch = 0;
 
-    this.logger.log(`[${event}] [start] batchSize=${FANFIC_DETECT_BATCH_SIZE} - scheduled detect batch loop started`);
+    this.logger.log(`[${event}] [start] batchSize=${FANFIC_DETECT_BATCH_SIZE} mode=claim_queue - scheduled detect enqueue started`);
+
+    await this.detectQueue.releaseExpiredLeases();
 
     for (;;) {
       const page = await this.fanficWatch.listEnabledForScheduledDetect({ limit: FANFIC_DETECT_BATCH_SIZE, afterId });
       if (page.length === 0) break;
       batch += 1;
-      const sorted = [...page].sort((a, b) => sourcePollOrder(a.watch.site) - sourcePollOrder(b.watch.site) || a.watch.bookId - b.watch.bookId);
       afterId = Math.max(...page.map((entry) => entry.watch.id));
 
-      const hasAo3 = sorted.some((entry) => entry.watch.site === 'ao3' || /archiveofourown\.org/i.test(entry.watch.sourceUrl ?? ''));
-      if (hasAo3) await this.adapters.warmAo3Connection(LIGHT_META_AO3_WARMUP_TIMEOUT_MS);
-
-      let ao3ConsecutiveFailures = 0;
-      let ao3CircuitOpen = false;
-
-      for (let i = 0; i < sorted.length; i++) {
-        const { userId, watch } = sorted[i]!;
-        const user = systemActorForWatchOwner(userId);
-        const isAo3 = watch.site === 'ao3' || /archiveofourown\.org/i.test(watch.sourceUrl ?? '');
-        let didNetworkFetch = false;
-        const itemStarted = Date.now();
-
-        if (isAo3 && ao3CircuitOpen) {
-          failed += 1;
-          this.logger.warn(
-            `[${event}] [fail] bookId=${watch.bookId} userId=${userId} durationMs=0 errorClass=Ao3CircuitOpen error="skipped after consecutive ao3 hard failures" - scheduled detect item skipped`,
-          );
-        } else {
-          didNetworkFetch = true;
-          try {
-            const result = await this.checkLightOnlyWithAo3Pause(watch.bookId, user, {
-              watch,
-              sourceUrl: watch.sourceUrl,
-              queueAutoPull: true,
-              isAo3,
-              logContext: { event, userId },
-            });
-            checked += 1;
-            if (result.updateAvailable) updatesFound += 1;
-            if (isAo3) ao3ConsecutiveFailures = 0;
-            this.logger.log(
-              `[${event}] [end] bookId=${watch.bookId} userId=${userId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - itemStarted} - scheduled detect item completed`,
-            );
-          } catch (error) {
-            failed += 1;
-            if (isAo3 && this.isHardAo3LightFailure(error)) {
-              ao3ConsecutiveFailures += 1;
-              if (ao3ConsecutiveFailures >= LIGHT_META_AO3_CIRCUIT_FAILURES) ao3CircuitOpen = true;
-            } else if (isAo3) {
-              ao3ConsecutiveFailures = 0;
-            }
-            this.logger.warn(
-              `[${event}] [fail] bookId=${watch.bookId} userId=${userId} durationMs=${Date.now() - itemStarted} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - scheduled detect item failed`,
-            );
-          }
-        }
-
-        if (didNetworkFetch && i < sorted.length - 1) await gapBeforeNextFetch(LIGHT_META_LIBRARY_GAP_MS);
+      for (const { userId, watch } of page) {
+        const sourceUrl = watch.sourceUrl?.trim() ?? '';
+        if (!sourceUrl) continue;
+        await this.detectQueue.upsertPending({
+          userId,
+          watchId: watch.id,
+          bookId: watch.bookId,
+          libraryId: watch.libraryId,
+          sourceUrl,
+          site: watch.site,
+          reason: 'scheduled',
+        });
+        enqueued += 1;
       }
 
       if (page.length < FANFIC_DETECT_BATCH_SIZE) break;
     }
 
     this.logger.log(
-      `[${event}] [end] batches=${batch} checked=${checked} updatesFound=${updatesFound} failed=${failed} durationMs=${Date.now() - wallStarted} - scheduled detect batch loop completed`,
+      `[${event}] [end] batches=${batch} enqueued=${enqueued} checked=0 updatesFound=0 failed=0 durationMs=${Date.now() - wallStarted} - scheduled detect enqueue completed`,
     );
-    return { checked, updatesFound, failed };
+    // checked/updatesFound/failed stay 0 until extensions claim + report-update.
+    return { checked: 0, updatesFound: 0, failed: 0, enqueued };
   }
 
   /**
@@ -541,31 +586,6 @@ export class FanficScrapeService {
       );
       throw error;
     }
-  }
-
-  /**
-   * Light-meta detect only: set update-available flags.
-   * Library header checks pass queueAutoPull=false; scheduled detect leaves auto-pull on.
-   */
-  private async checkLightOnly(bookId: number, user: RequestUser, opts?: { watch?: FanficWatch; sourceUrl?: string; queueAutoPull?: boolean }) {
-    const watch = opts?.watch ?? (await this.fanficWatch.getForBook(bookId, user));
-    if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
-    const sourceUrl = (opts?.sourceUrl?.trim() || (await this.fanficWatch.resolveLiveSourceUrl(bookId, user))).trim();
-    if (!sourceUrl) throw new BadRequestException('Watch has no source URL.');
-
-    const meta = await this.adapters.fetchLightMeta(sourceUrl);
-    return this.fanficWatch.reportUpdate(
-      bookId,
-      user,
-      {
-        chapterCount: meta.chapterCount,
-        wordCount: meta.wordCount,
-        updatedAt: toBookOrbitUpdatedAt(meta.updatedAt) ?? undefined,
-        site: meta.source,
-        unchanged: !isUpdateAvailable(meta, watch),
-      },
-      { queueAutoPull: opts?.queueAutoPull === true },
-    );
   }
 
   /** Upload-modal / extension Import from Link: Nest scrapes + EPUB + create/overwrite + Watch. */
@@ -809,23 +829,4 @@ export class FanficScrapeService {
       return null;
     }
   }
-}
-
-/** System actor for scheduled detect: owner userId + superuser so library ACL checks pass. */
-function systemActorForWatchOwner(userId: number): RequestUser {
-  return {
-    id: userId,
-    username: `fanfic-detect-${userId}`,
-    name: 'Fanfic detect',
-    email: null,
-    active: true,
-    isSuperuser: true,
-    isDefaultPassword: false,
-    tokenVersion: 0,
-    settings: {},
-    avatarUrl: null,
-    provisioningMethod: 'local',
-    permissions: [],
-    contentFilters: EMPTY_CONTENT_FILTER_RULES,
-  };
 }

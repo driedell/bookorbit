@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { shouldRunFanficDetect, weekdayInSystemTz } from './fanfic-detect.schedule';
+import {
+  FANFIC_DETECT_CLAIM_BATCH_SIZE,
+  FANFIC_DETECT_CLAIM_LEASE_MS,
+  FANFIC_LIBRARY_SCAN_TIMEOUT_MS,
+  shouldRunFanficDetect,
+  weekdayInSystemTz,
+} from './fanfic-detect.schedule';
 
 describe('shouldRunFanficDetect', () => {
   it('never runs when off', () => {
@@ -23,5 +29,13 @@ describe('shouldRunFanficDetect', () => {
     expect(shouldRunFanficDetect('weekly', mondayUtc)).toBe(mondayLocal === 0);
     expect(sundayLocal === 0 || mondayLocal === 0).toBe(true);
     expect(sundayLocal === mondayLocal).toBe(false);
+  });
+});
+
+describe('hybrid detect claim constants', () => {
+  it('keeps claim batches and leases bounded', () => {
+    expect(FANFIC_DETECT_CLAIM_BATCH_SIZE).toBe(20);
+    expect(FANFIC_DETECT_CLAIM_LEASE_MS).toBe(5 * 60 * 1000);
+    expect(FANFIC_LIBRARY_SCAN_TIMEOUT_MS).toBe(15 * 60 * 1000);
   });
 });

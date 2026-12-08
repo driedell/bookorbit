@@ -3,7 +3,7 @@ import { ApiError, apiJson } from '@/lib/api-json'
 import { nudgeFanficUpdateBadgeRefresh } from '../composables/useFanficUpdateBadgeRefresh'
 import { i18n } from '@/i18n'
 import { toast } from 'vue-sonner'
-import { wakeExtensionAssistLightMeta } from './extension-bridge'
+import { wakeExtensionScan } from './extension-bridge'
 import { applyLibraryFanficCheckProgress, clearLibraryFanficCheckProgress, setLibraryFanficCheckBusy } from './library-check-progress'
 
 export type LibraryFanficCheckResult = {
@@ -23,10 +23,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function toastLibraryCheckResult(result: Pick<LibraryFanficCheckStatus, 'total' | 'checked' | 'updatesFound' | 'failed'>) {
+function toastLibraryCheckResult(result: Pick<LibraryFanficCheckStatus, 'total' | 'checked' | 'updatesFound' | 'failed' | 'waitingForExtension'>) {
   const t = i18n.global.t
   if (result.total === 0) {
     toast.message(t('components.browseHeader.fanficCheck.none'))
+    return
+  }
+  if (result.waitingForExtension && result.checked === 0 && result.failed === result.total) {
+    toast.error(t('components.browseHeader.fanficCheck.needsExtension'))
     return
   }
   if (result.failed > 0 && result.checked === 0) {
@@ -50,17 +54,6 @@ function toResult(status: LibraryFanficCheckStatus): LibraryFanficCheckResult {
     checked: status.checked,
     updatesFound: status.updatesFound,
     failed: status.failed,
-  }
-}
-
-/** Wake the thin extension for AO3 books Nest could not light-check (429/timeout). */
-function maybeWakeAssistLightMeta(status: LibraryFanficCheckStatus): void {
-  const items = Array.isArray(status.assistNeeded) ? status.assistNeeded : []
-  if (items.length === 0) return
-  const woke = wakeExtensionAssistLightMeta({ libraryId: status.libraryId, items })
-  if (woke) {
-    // Assisted report-update is async; nudge badges shortly after wake.
-    window.setTimeout(() => nudgeFanficUpdateBadgeRefresh(), 2500)
   }
 }
 
@@ -107,8 +100,8 @@ async function pollUntilSettled(libraryId: number, initial?: LibraryFanficCheckS
 }
 
 /**
- * Resume a Nest library light-check after refresh/mount.
- * If Nest reports running, keeps the header Checking and polls until done (no completion toast).
+ * Resume a Nest library Scan job after refresh/mount.
+ * If Nest reports running, keeps the header Scanning and polls until done (no completion toast).
  */
 export async function syncLibraryFanficCheckStatus(libraryId: number): Promise<LibraryFanficCheckStatus> {
   const status = await fetchLibraryCheckStatus(libraryId)
@@ -119,7 +112,10 @@ export async function syncLibraryFanficCheckStatus(libraryId: number): Promise<L
   return pollUntilSettled(libraryId, status)
 }
 
-/** Nest light-meta check for every Watch+Link book in a library; toast + badge nudge. */
+/**
+ * Hybrid Scan FanFics: Nest enqueues watches + tracks the job; client wakes the extension
+ * (`FANFIC_SCAN`) to run browser light-meta and POST report-update (live badges).
+ */
 export async function runLibraryFanficCheck(libraryId: number): Promise<LibraryFanficCheckResult> {
   const t = i18n.global.t
   try {
@@ -138,8 +134,12 @@ export async function runLibraryFanficCheck(libraryId: number): Promise<LibraryF
       return toResult(started)
     }
 
+    const woke = wakeExtensionScan({ libraryId })
+    if (!woke) {
+      toast.message(t('components.browseHeader.fanficCheck.waitingForExtension'))
+    }
+
     const finished = await pollUntilSettled(libraryId, started)
-    maybeWakeAssistLightMeta(finished)
     nudgeFanficUpdateBadgeRefresh()
     toastLibraryCheckResult(finished)
     return toResult(finished)
