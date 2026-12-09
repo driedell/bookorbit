@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
+import { FASTIFY_ROUTE_CONFIG_METADATA } from '@nestjs/platform-fastify/constants';
 import { describe, expect, it, vi } from 'vitest';
 
-import { UPLOAD_CHUNK_SIZE_BYTES } from '../../common/constants/upload.constants';
+import { UPLOAD_CHUNK_BODY_LIMIT_BYTES, UPLOAD_CHUNK_SIZE_BYTES } from '../../common/constants/upload.constants';
 import { UploadSessionController } from './upload-session.controller';
 
 describe('UploadSessionController', () => {
@@ -29,6 +30,13 @@ describe('UploadSessionController', () => {
     expect(sessions.get).toHaveBeenCalledOnce();
     expect(sessions.complete).toHaveBeenCalledOnce();
     expect(sessions.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('raises Fastify bodyLimit above the advertised chunk size', () => {
+    expect(UPLOAD_CHUNK_BODY_LIMIT_BYTES).toBeGreaterThan(UPLOAD_CHUNK_SIZE_BYTES);
+    expect(Reflect.getMetadata(FASTIFY_ROUTE_CONFIG_METADATA, UploadSessionController.prototype.appendChunk)).toEqual({
+      bodyLimit: UPLOAD_CHUNK_BODY_LIMIT_BYTES,
+    });
   });
 
   it('passes the exact chunk offset, checksum, stream, and multipart limit', async () => {

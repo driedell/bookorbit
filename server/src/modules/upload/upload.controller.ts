@@ -1,6 +1,8 @@
 import { Permission } from '@bookorbit/types';
 import { BadRequestException, Controller, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
 
+import { HARD_MAX_UPLOAD_BYTES } from '../../common/constants/upload.constants';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { MultipartRequest } from '../../common/types/multipart-request';
@@ -15,6 +17,8 @@ export class UploadController {
     private readonly appSettings: AppSettingsService,
   ) {}
 
+  // Fastify defaults to 1 MiB; direct library uploads can be multi-GB.
+  @RouteConfig({ bodyLimit: HARD_MAX_UPLOAD_BYTES })
   @Post(':id/upload')
   @HttpCode(HttpStatus.CREATED)
   @RequirePermission(Permission.LibraryUpload)

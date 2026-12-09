@@ -1,9 +1,10 @@
 import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { MultipartRequest } from '../../common/types/multipart-request';
 import type { RequestUser } from '../../common/types/request-user';
-import { UPLOAD_CHUNK_SIZE_BYTES } from '../../common/constants/upload.constants';
+import { UPLOAD_CHUNK_BODY_LIMIT_BYTES, UPLOAD_CHUNK_SIZE_BYTES } from '../../common/constants/upload.constants';
 import { CreateUploadSessionDto } from './dto/create-upload-session.dto';
 import { UploadSessionService } from './upload-session.service';
 
@@ -27,6 +28,8 @@ export class UploadSessionController {
     return this.sessions.get(id, user);
   }
 
+  // Fastify defaults to 1 MiB; chunked uploads advertise 16 MiB chunks.
+  @RouteConfig({ bodyLimit: UPLOAD_CHUNK_BODY_LIMIT_BYTES })
   @Post(':id/chunks')
   async appendChunk(
     @Param('id', ParseUUIDPipe) id: string,

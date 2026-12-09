@@ -1,7 +1,11 @@
+import { UPLOAD_CHUNK_SIZE_BYTES } from '@bookorbit/types';
+
 export const DEFAULT_MAX_UPLOAD_SIZE_MB = 4_096;
 export const HARD_MAX_UPLOAD_SIZE_MB = 4_096;
 export const HARD_MAX_UPLOAD_BYTES = HARD_MAX_UPLOAD_SIZE_MB * 1_024 * 1_024;
-export { UPLOAD_CHUNK_SIZE_BYTES } from '@bookorbit/types';
+export { UPLOAD_CHUNK_SIZE_BYTES };
+/** Fastify bodyLimit for chunk POSTs: chunk payload plus multipart framing overhead. */
+export const UPLOAD_CHUNK_BODY_LIMIT_BYTES = UPLOAD_CHUNK_SIZE_BYTES + 1_024 * 1_024;
 export const UPLOAD_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 export const UPLOAD_SESSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 export const MAX_BUFFERED_METADATA_BYTES = 128 * 1_024 * 1_024;
