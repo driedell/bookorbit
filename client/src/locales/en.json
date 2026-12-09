@@ -14284,6 +14284,7 @@
       "STORY_GUIDE_IMPORTS_FULL": "Too many imported story guides are waiting. Decide about some of them first.",
       "STORY_GUIDE_EXPORT_UNREADABLE": "The book's file can't be read now, so its guide can't be exported.",
       "FANFIC_SOURCE_RATE_LIMITED": "The fanfic site rate-limited this request. Wait a minute and try again.",
+      "FANFIC_SOURCE_CLOUDFLARE": "The fanfic site is blocking this server with a Cloudflare browser check. Wait and try again later.",
       "FANFIC_SOURCE_FORBIDDEN": "The fanfic site refused access. Public works only for now.",
       "FANFIC_SOURCE_NOT_FOUND": "That work was not found on the fanfic site. Check the URL.",
       "FANFIC_SOURCE_UNAVAILABLE": "The fanfic site is unavailable. Try again shortly.",

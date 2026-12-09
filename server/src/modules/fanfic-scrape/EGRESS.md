@@ -30,8 +30,9 @@ If FicHub returns 404 / timeout / rate-limit / other error:
 
 1. Nest full FFN scrape (all chapter HTML) → Nest EPUB builder (same as pre-FicHub path).
 2. If Nest hits Cloudflare (`FANFIC_SOURCE_CLOUDFLARE`):
-   - **Extension Send:** Nest-first; on that error the thin extension scrapes chapter HTML from the already-cleared FFN tab and posts `POST /libraries/:id/fanfic-import/assisted`. Nest still builds the EPUB (no EPUB in Chrome).
-   - **Self-host / Upload Import from Link:** try residential egress, wait and retry, or use AO3/Wattpad for that title.
+   - **Extension Send (FFN):** Nest-first; on that error the thin extension scrapes chapter HTML from the already-cleared FFN tab and posts `POST /libraries/:id/fanfic-import/assisted`. Nest still builds the EPUB (no EPUB in Chrome).
+   - **AO3:** error copy names AO3 (retry / browser assist). Do not tell AO3 users to “import an AO3 link.” Passive Cloudflare detection ignores AO3’s passive `/cdn-cgi/challenge-platform/scripts/jsd` embed on real 200 work HTML.
+   - **Self-host / Upload Import from Link (FFN):** try residential egress, wait and retry, use FicHub when available, or browser-assist from the extension.
 
 FFN sits behind Cloudflare. Nest uses a browser-like User-Agent for FFN page fetches (not a custom bot string), but **UA alone does not clear the JS challenge**. From many cloud / datacenter egress IPs, FFN returns HTTP 403 with title `Just a moment...` even for public works. That is **not** a restricted/login-walled fic. FicHub reaches FFN via their own egress/cache (not magic UA on our side).
 

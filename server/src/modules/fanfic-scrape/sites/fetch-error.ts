@@ -16,10 +16,18 @@ export class FanficFetchError extends Error {
   }
 }
 
-/** Cloudflare interstitial / bot challenge HTML (often HTTP 403 with title "Just a moment..."). */
+/**
+ * Cloudflare interstitial / bot challenge HTML (often HTTP 403 with title "Just a moment...").
+ * Do not match passive bot JS on real pages (AO3 embeds `/cdn-cgi/challenge-platform/scripts/jsd/…`
+ * on successful 200 responses).
+ */
 export function isCloudflareChallengeHtml(html: string | undefined | null): boolean {
   if (!html) return false;
-  return /<title[^>]*>\s*Just a moment/i.test(html) || /cf-browser-verification|challenge-platform|cdn-cgi\/challenge|__cf_chl/i.test(html);
+  if (/<title[^>]*>\s*Just a moment/i.test(html)) return true;
+  if (/cf-browser-verification|id=["']challenge-form["']|name=["']cf-turnstile-response["']/i.test(html)) return true;
+  // Interstitial challenge tokens / orchestrate paths — not the jsd/main.js embed on normal AO3 HTML.
+  if (/__cf_chl_(?:rt_)?tk\b|cdn-cgi\/challenge-platform\/(?:h\/|orchestrate)/i.test(html)) return true;
+  return false;
 }
 
 export function isFanficFetchError(err: unknown): err is FanficFetchError {
