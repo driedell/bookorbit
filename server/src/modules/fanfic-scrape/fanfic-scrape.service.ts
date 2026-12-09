@@ -69,7 +69,6 @@ function idleLibraryCheckStatus(libraryId: number): LibraryFanficCheckStatus {
 @Injectable()
 export class FanficScrapeService {
   private readonly logger = new Logger(FanficScrapeService.name);
-  private readonly pullInFlight = new Set<string>();
   /** In-memory library light-check jobs keyed by `userId:libraryId`. */
   private readonly libraryChecks = new Map<string, LibraryFanficCheckStatus>();
   private readonly libraryCheckTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
@@ -86,22 +85,19 @@ export class FanficScrapeService {
   ) {}
 
   /**
-   * Fire-and-forget Nest Pull: scrape + EPUB + replaceEpub.
-   * Keeps existing pullRequestedAt / progress columns so the UI polls as today.
+   * @deprecated Extension owns Pull EPUB gather. Nest only enqueues `pullRequestedAt`.
+   * Left unused so Import / assisted paths stay intact; do not call from requestPull.
    */
   scheduleServerPull(bookId: number, user: RequestUser): void {
-    const key = `${user.id}:${bookId}`;
-    if (this.pullInFlight.has(key)) return;
-    this.pullInFlight.add(key);
-    void this.executeServerPull(bookId, user)
-      .catch((error) => {
-        this.logger.error(
-          `[fanfic_scrape.pull] [fail] bookId=${bookId} userId=${user.id} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - server pull failed`,
-        );
-      })
-      .finally(() => this.pullInFlight.delete(key));
+    this.logger.warn(
+      `[fanfic_scrape.pull] [end] bookId=${bookId} userId=${user.id} skipped=true - Nest Pull scrape disabled; extension drains pending Pulls`,
+    );
   }
 
+  /**
+   * @deprecated Dead Pull path. Prefer extension browser EPUB + replace.
+   * Kept for reference / emergency; not called from requestPull or auto-queue.
+   */
   async executeServerPull(bookId: number, user: RequestUser) {
     const event = 'fanfic_scrape.pull';
     const startedAt = Date.now();
@@ -205,10 +201,7 @@ export class FanficScrapeService {
       unchanged: !isUpdateAvailable(meta, watch),
     });
 
-    // Auto-pull may have queued; run Nest pull if so.
-    if (result.pullRequestedAt) {
-      this.scheduleServerPull(bookId, user);
-    }
+    // Auto-pull may have queued pullRequestedAt; extension pending-pull drain / wake owns EPUB gather.
 
     this.logger.log(
       `[${event}] [end] bookId=${bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - startedAt} - check now completed`,

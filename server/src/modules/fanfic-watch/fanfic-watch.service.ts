@@ -415,9 +415,7 @@ export class FanficWatchService {
         this.bookChanges?.notify({ userId: user.id });
       }
 
-      if (shouldAutoQueuePull) {
-        this.scheduleServerPull(bookId, user);
-      }
+      // Extension owns Pull EPUB gather; Nest only enqueues (pullRequestedAt). Wake/drain is client+extension.
 
       const watch = this.toWatch(row, placement);
       await this.noteExtensionDetectProgress(bookId, user, watch);
@@ -480,25 +478,8 @@ export class FanficWatchService {
       pullProgressAt: now,
     });
     const watch = this.toWatch(row, placement);
-    // Nest owns Pull scrape/EPUB/replace; Chrome extension is optional fallback only.
-    this.scheduleServerPull(bookId, user);
+    // Extension owns Pull scrape/EPUB/replace (FANFIC_PULL_WAKE + pending-pull drain). Nest only enqueues.
     return { watch, sourceUrl: row.sourceUrl, bookId };
-  }
-
-  private scheduleServerPull(bookId: number, user: RequestUser): void {
-    try {
-      // Lazy resolve avoids circular constructor DI with FanficScrapeModule.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { FanficScrapeService } = require('../fanfic-scrape/fanfic-scrape.service') as {
-        FanficScrapeService: new (...args: never[]) => { scheduleServerPull: (bookId: number, user: RequestUser) => void };
-      };
-      const scrape = this.moduleRef.get(FanficScrapeService, { strict: false });
-      scrape?.scheduleServerPull(bookId, user);
-    } catch (error) {
-      this.logger.warn(
-        `[fanfic_watch.pull] [fail] bookId=${bookId} userId=${user.id} errorClass=${error instanceof Error ? error.constructor.name : 'Unknown'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - could not schedule server pull`,
-      );
-    }
   }
 
   async reportPullProgress(
