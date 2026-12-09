@@ -87,6 +87,7 @@ export class FanficDetectQueueRepository {
     userId: number;
     limit: number;
     libraryId?: number;
+    bookId?: number;
     claimToken: string;
     leaseExpiresAt: Date;
   }): Promise<FanficDetectQueueRow[]> {
@@ -97,6 +98,7 @@ export class FanficDetectQueueRepository {
     )!;
     const predicates: SQL[] = [eq(fanficDetectQueue.userId, opts.userId), claimable];
     if (opts.libraryId != null) predicates.push(eq(fanficDetectQueue.libraryId, opts.libraryId));
+    if (opts.bookId != null) predicates.push(eq(fanficDetectQueue.bookId, opts.bookId));
 
     const candidates = await this.db
       .select({ id: fanficDetectQueue.id })

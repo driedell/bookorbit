@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   EXTENSION_HELLO_MESSAGE_TYPE,
   EXTENSION_ID_STORAGE_KEY,
+  FANFIC_CHECK_NOW,
   FANFIC_DRAIN_PENDING_PULLS,
   FANFIC_PULL_UPDATE,
   FANFIC_SCAN,
   ensureExtensionHelloListener,
   getChromeExtensionId,
   setChromeExtensionId,
+  wakeExtensionCheckNow,
   wakeExtensionPendingPullDrain,
   wakeExtensionPullUpdate,
   wakeExtensionScan,
@@ -123,6 +125,21 @@ describe('extension-bridge', () => {
 
   it('wakeExtensionScan returns false without extension id', () => {
     expect(wakeExtensionScan({ libraryId: 1 })).toBe(false)
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('wakes FANFIC_CHECK_NOW with bookId for Details Scan Fanfic', () => {
+    setChromeExtensionId('ext-id')
+    const ok = wakeExtensionCheckNow({ bookId: 5 })
+    expect(ok).toBe(true)
+    expect(sendMessage.mock.calls[0]?.[1]).toEqual({
+      type: FANFIC_CHECK_NOW,
+      bookId: 5,
+    })
+  })
+
+  it('wakeExtensionCheckNow returns false without extension id', () => {
+    expect(wakeExtensionCheckNow({ bookId: 5 })).toBe(false)
     expect(sendMessage).not.toHaveBeenCalled()
   })
 })

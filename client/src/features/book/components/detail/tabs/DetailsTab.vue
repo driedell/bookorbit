@@ -304,8 +304,9 @@ async function handleFanficCheckNow() {
     const watch = await checkFanficNow()
     emit('saved', { ...props.book, fanficWatch: watch })
     toast.success(watch.updateAvailable ? t('fanficWatch.checkUpdateToast') : t('fanficWatch.checkOkToast'))
-  } catch {
-    toast.error(t('fanficWatch.checkFailed'))
+  } catch (err) {
+    const detail = err instanceof Error ? err.message.trim() : ''
+    toast.error(detail && !/^check unavailable$/i.test(detail) ? detail : t('fanficWatch.checkFailed'))
   }
 }
 

@@ -13,6 +13,9 @@ export const FANFIC_DRAIN_PENDING_PULLS = 'FANFIC_DRAIN_PENDING_PULLS' as const
 /** Hybrid Scan FanFics: wake extension to own light-meta for a library (or all watches). */
 export const FANFIC_SCAN = 'FANFIC_SCAN' as const
 
+/** Details Scan Fanfic: wake extension light-meta for one book. */
+export const FANFIC_CHECK_NOW = 'FANFIC_CHECK_NOW' as const
+
 export type FanficPullUpdateMessage = {
   type: typeof FANFIC_PULL_UPDATE
   bookId: number
@@ -30,6 +33,11 @@ export type FanficScanMessage = {
   libraryId?: number
 }
 
+export type FanficCheckNowMessage = {
+  type: typeof FANFIC_CHECK_NOW
+  bookId: number
+}
+
 export type WakeExtensionPullOptions = {
   bookId: number
   linkUrl?: string | null
@@ -38,6 +46,10 @@ export type WakeExtensionPullOptions = {
 
 export type WakeExtensionScanOptions = {
   libraryId?: number | null
+}
+
+export type WakeExtensionCheckNowOptions = {
+  bookId: number
 }
 
 type ChromeRuntime = {
@@ -99,7 +111,7 @@ export function ensureExtensionHelloListener(): void {
   })
 }
 
-function sendExternalMessage(message: FanficPullUpdateMessage | FanficDrainPendingPullsMessage | FanficScanMessage): boolean {
+function sendExternalMessage(message: FanficPullUpdateMessage | FanficDrainPendingPullsMessage | FanficScanMessage | FanficCheckNowMessage): boolean {
   ensureExtensionHelloListener()
   const extensionId = getChromeExtensionId()
   const runtime = chromeRuntime()
@@ -156,4 +168,14 @@ export function wakeExtensionScan(opts: WakeExtensionScanOptions = {}): boolean 
   const libraryId = normalizePositiveInt(opts.libraryId ?? undefined)
   if (libraryId != null) message.libraryId = libraryId
   return sendExternalMessage(message)
+}
+
+/**
+ * Wake the hybrid extension to light-check one watched book (Details Scan Fanfic).
+ * Returns false when no extension id / runtime is available.
+ */
+export function wakeExtensionCheckNow(opts: WakeExtensionCheckNowOptions): boolean {
+  const bookId = normalizePositiveInt(opts.bookId)
+  if (bookId == null) return false
+  return sendExternalMessage({ type: FANFIC_CHECK_NOW, bookId })
 }

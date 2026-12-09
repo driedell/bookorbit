@@ -2,10 +2,23 @@ import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import type { BookDetail, FanficWatch, FanficWatchPullProgress, FanficWatchUpsertRequest } from '@bookorbit/types'
 import { apiJson } from '@/lib/api-json'
 import { nudgeFanficUpdateBadgeRefresh } from './useFanficUpdateBadgeRefresh'
-import { ensureExtensionHelloListener, wakeExtensionPullUpdate } from '../lib/extension-bridge'
+import { ensureExtensionHelloListener, wakeExtensionCheckNow, wakeExtensionPullUpdate } from '../lib/extension-bridge'
 
 /** Poll often enough that chapter ticks (extension ~400ms throttle) stay visible. */
 const PULL_POLL_MS = 800
+/** Details Scan Fanfic: wait for extension report-update (lastCheckedAt). */
+const CHECK_POLL_MS = 500
+const CHECK_TIMEOUT_MS = 120_000
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function checkedAtMs(watch: FanficWatch | null | undefined): number {
+  if (!watch?.lastCheckedAt) return 0
+  const ms = Date.parse(watch.lastCheckedAt)
+  return Number.isFinite(ms) ? ms : 0
+}
 
 function isLinkField(field: { key: string; label: string; type: string; value: unknown }): boolean {
   if (field.type !== 'url' || typeof field.value !== 'string' || !field.value.trim()) return false
@@ -301,9 +314,41 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     checking.value = true
     error.value = null
     try {
-      const result = await apiJson<FanficWatch>(`/api/v1/books/${book.value.id}/fanfic-watch/check`, { method: 'POST' }, 'fanficWatch.checkFailed')
-      watchState.value = result
-      // Auto-pull may have set pullRequestedAt on Nest; wake extension immediately (do not wait for alarm).
+      // Nest enqueues this book for extension light-meta (does not scrape AO3/FFN itself).
+      const queued = await apiJson<FanficWatch>(`/api/v1/books/${book.value.id}/fanfic-watch/check`, { method: 'POST' }, 'fanficWatch.checkFailed')
+      watchState.value = queued
+      const baselineCheckedAt = checkedAtMs(queued)
+
+      const woke = wakeExtensionCheckNow({ bookId: book.value.id })
+      if (!woke) {
+        throw new Error('Chrome extension is required to scan FanFic updates')
+      }
+
+      const deadline = Date.now() + CHECK_TIMEOUT_MS
+      let result = queued
+      while (Date.now() < deadline) {
+        await sleep(CHECK_POLL_MS)
+        const latest = await apiJson<FanficWatch | null>(`/api/v1/books/${book.value.id}/fanfic-watch`, { method: 'GET' }, 'fanficWatch.checkFailed')
+        if (!latest) continue
+        watchState.value = latest
+        if (checkedAtMs(latest) > baselineCheckedAt) {
+          result = latest
+          break
+        }
+        // Auto-pull may queue mid-scan; wake Pull as soon as Nest sets pullRequestedAt.
+        if (latest.pullRequestedAt && latest.pullRequestedAt !== queued.pullRequestedAt) {
+          wakeExtensionPullUpdate({
+            bookId: book.value.id,
+            linkUrl: latest.sourceUrl ?? linkUrl.value,
+            libraryId: latest.libraryId,
+          })
+        }
+      }
+
+      if (checkedAtMs(result) <= baselineCheckedAt) {
+        throw new Error('Timed out waiting for the Chrome extension to finish scanning')
+      }
+
       if (result.pullRequestedAt) {
         wakeExtensionPullUpdate({
           bookId: book.value.id,

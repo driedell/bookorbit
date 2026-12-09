@@ -163,6 +163,8 @@ export type FanficDetectClaimRequest = {
   limit?: number;
   /** Optional library scope (manual Scan / library-filtered claim). */
   libraryId?: number;
+  /** Optional book scope (Details Scan Fanfic / FANFIC_CHECK_NOW). */
+  bookId?: number;
   /** Soft lease hint in seconds (server clamps). */
   leaseSeconds?: number;
 };

@@ -18,6 +18,12 @@ export class ClaimFanficDetectDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
+  @Min(1)
+  bookId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
   @Min(60)
   @Max(900)
   leaseSeconds?: number;

@@ -181,32 +181,35 @@ export class FanficScrapeService {
     }
   }
 
-  /** Light meta check for one watched book (Nest Check now). */
+  /**
+   * Details “Scan Fanfic”: enqueue one watch for extension light-meta (same claim queue as
+   * library Scan FanFics). Nest does not scrape the site on this path.
+   * Client wakes FANFIC_CHECK_NOW and polls the watch until lastCheckedAt advances.
+   */
   async checkNow(bookId: number, user: RequestUser) {
     const event = 'fanfic_scrape.check';
     const startedAt = Date.now();
-    this.logger.log(`[${event}] [start] bookId=${bookId} userId=${user.id} - check now started`);
+    this.logger.log(`[${event}] [start] bookId=${bookId} userId=${user.id} mode=extension - check now enqueue started`);
 
     const watch = await this.fanficWatch.getForBook(bookId, user);
     if (!watch?.enabled) throw new NotFoundException(`No enabled fanfic watch for book ${bookId}`);
-    const sourceUrl = await this.fanficWatch.resolveLiveSourceUrl(bookId, user);
+    const sourceUrl = (await this.fanficWatch.resolveLiveSourceUrl(bookId, user))?.trim() || watch.sourceUrl?.trim();
     if (!sourceUrl) throw new BadRequestException('Watch has no source URL.');
 
-    const meta = await this.adapters.fetchLightMeta(sourceUrl);
-    const result = await this.fanficWatch.reportUpdate(bookId, user, {
-      chapterCount: meta.chapterCount,
-      wordCount: meta.wordCount,
-      updatedAt: toBookOrbitUpdatedAt(meta.updatedAt) ?? undefined,
-      site: meta.source,
-      unchanged: !isUpdateAvailable(meta, watch),
+    await this.detectQueue.upsertPending({
+      userId: user.id,
+      watchId: watch.id,
+      bookId: watch.bookId,
+      libraryId: watch.libraryId,
+      sourceUrl,
+      site: watch.site,
+      reason: 'manual_scan',
     });
 
-    // Auto-pull may have queued pullRequestedAt; extension pending-pull drain / wake owns EPUB gather.
-
     this.logger.log(
-      `[${event}] [end] bookId=${bookId} updateAvailable=${result.updateAvailable} durationMs=${Date.now() - startedAt} - check now completed`,
+      `[${event}] [end] bookId=${bookId} userId=${user.id} libraryId=${watch.libraryId} waitingForExtension=true durationMs=${Date.now() - startedAt} - check now enqueued for extension`,
     );
-    return result;
+    return watch;
   }
 
   /** Snapshot of the in-memory library light-check job (survives page refresh via GET). */
@@ -355,7 +358,7 @@ export class FanficScrapeService {
     const claimToken = randomUUID().replace(/-/g, '');
 
     this.logger.log(
-      `[${event}] [start] userId=${user.id} limit=${limit} libraryId=${dto.libraryId ?? 'all'} leaseSeconds=${leaseSeconds} - detect claim started`,
+      `[${event}] [start] userId=${user.id} limit=${limit} libraryId=${dto.libraryId ?? 'all'} bookId=${dto.bookId ?? 'all'} leaseSeconds=${leaseSeconds} - detect claim started`,
     );
 
     await this.detectQueue.releaseExpiredLeases();
@@ -363,6 +366,7 @@ export class FanficScrapeService {
       userId: user.id,
       limit,
       libraryId: dto.libraryId,
+      bookId: dto.bookId,
       claimToken,
       leaseExpiresAt,
     });
