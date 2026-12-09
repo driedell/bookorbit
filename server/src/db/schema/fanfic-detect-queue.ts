@@ -48,6 +48,6 @@ export const fanficDetectQueue = pgTable(
     index('fanfic_detect_queue_library_idx').on(t.libraryId, t.status),
     check('fanfic_detect_queue_status_chk', sql`${t.status} in ('pending', 'claimed', 'completed', 'failed')`),
     check('fanfic_detect_queue_reason_chk', sql`${t.reason} in ('scheduled', 'manual_scan')`),
-    check('fanfic_detect_queue_site_chk', sql`${t.site} in ('ao3', 'ffn', 'wattpad', 'unknown')`),
+    check('fanfic_detect_queue_site_chk', sql`${t.site} in ('ao3', 'ffn', 'wattpad', 'royalroad', 'unknown')`),
   ],
 );

@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { detectFanficSite, isFanficLinkField } from './fanfic-site.utils';
 
 describe('detectFanficSite', () => {
-  it('detects AO3, FFN, and Wattpad hosts', () => {
+  it('detects AO3, FFN, Wattpad, and Royal Road hosts', () => {
     expect(detectFanficSite('https://archiveofourown.org/works/1')).toBe('ao3');
     expect(detectFanficSite('https://www.fanfiction.net/s/1/1/Title')).toBe('ffn');
     expect(detectFanficSite('https://www.wattpad.com/story/1')).toBe('wattpad');
+    expect(detectFanficSite('https://www.royalroad.com/fiction/196770')).toBe('royalroad');
     expect(detectFanficSite('https://example.com/work')).toBe('unknown');
   });
 });

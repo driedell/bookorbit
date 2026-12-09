@@ -69,7 +69,7 @@ export const fanficWatches = pgTable(
     index('fanfic_watches_user_pull_idx').on(t.userId, t.pullRequestedAt),
     index('fanfic_watches_enabled_checked_idx').on(t.enabled, t.lastCheckedAt),
     index('fanfic_watches_book_idx').on(t.bookId),
-    check('fanfic_watches_site_chk', sql`${t.site} in ('ao3', 'ffn', 'wattpad', 'unknown')`),
+    check('fanfic_watches_site_chk', sql`${t.site} in ('ao3', 'ffn', 'wattpad', 'royalroad', 'unknown')`),
     check('fanfic_watches_baseline_chapter_nonneg_chk', sql`${t.baselineChapterCount} is null or ${t.baselineChapterCount} >= 0`),
     check('fanfic_watches_remote_chapter_nonneg_chk', sql`${t.remoteChapterCount} is null or ${t.remoteChapterCount} >= 0`),
     check('fanfic_watches_baseline_word_nonneg_chk', sql`${t.baselineWordCount} is null or ${t.baselineWordCount} >= 0`),

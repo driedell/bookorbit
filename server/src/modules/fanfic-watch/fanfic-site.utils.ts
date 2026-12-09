@@ -6,6 +6,9 @@ export function detectFanficSite(url: string): FanficSite {
     if (host === 'archiveofourown.org' || host.endsWith('.archiveofourown.org')) return 'ao3';
     if (host === 'www.fanfiction.net' || host === 'fanfiction.net' || host.endsWith('.fanfiction.net')) return 'ffn';
     if (host === 'www.wattpad.com' || host === 'wattpad.com' || host.endsWith('.wattpad.com')) return 'wattpad';
+    if (host === 'www.royalroad.com' || host === 'royalroad.com' || host.endsWith('.royalroad.com')) {
+      return 'royalroad';
+    }
   } catch {
     return 'unknown';
   }

@@ -94,7 +94,7 @@ export async function fetchWithUpdatePoliteness<T>(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-/** Stable sort key: AO3 first, then FFN, then Wattpad, then unknown. */
+/** Stable sort key: AO3 first, then FFN, then Wattpad, then Royal Road, then unknown. */
 export function sourcePollOrder(source: string | undefined): number {
   switch (source) {
     case 'ao3':
@@ -103,6 +103,8 @@ export function sourcePollOrder(source: string | undefined): number {
       return 1;
     case 'wattpad':
       return 2;
+    case 'royalroad':
+      return 3;
     default:
       return 9;
   }

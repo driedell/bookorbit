@@ -1,4 +1,4 @@
-export const FANFIC_SITES = ["ao3", "ffn", "wattpad", "unknown"] as const;
+export const FANFIC_SITES = ["ao3", "ffn", "wattpad", "royalroad", "unknown"] as const;
 export type FanficSite = (typeof FANFIC_SITES)[number];
 
 /** Extension Pull stages posted to POST …/fanfic-watch/pull-progress (0.3.21+). */

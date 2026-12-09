@@ -29,7 +29,8 @@ export class FanficSiteAdapterService {
 
   requireSupportedSource(url: string): WorkSource {
     const source = sourceFromLinkUrl(url) ?? detectWorkPage(url)?.source ?? null;
-    if (!source) {
+    // Royal Road EPUB/light-meta is extension-owned; Nest Import/Pull adapters stay unused for it.
+    if (!source || source === 'royalroad') {
       throw new BadRequestException(`${SUPPORTED_FANFIC_SITES_HELP} Unsupported URL: ${url.trim() || '(empty)'}`);
     }
     return source;
