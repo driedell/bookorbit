@@ -34,6 +34,11 @@ export function canonicalWorkUrl(source: WorkSource, sourceUrl: string, external
       if (!storyId) return sourceUrl;
       return `https://www.wattpad.com/story/${storyId}`;
     }
+    case 'royalroad': {
+      const id = externalId || url.pathname.match(/\/fiction\/(\d+)/)?.[1];
+      if (!id) return sourceUrl;
+      return `https://www.royalroad.com/fiction/${id}`;
+    }
     default:
       return sourceUrl;
   }
@@ -47,6 +52,8 @@ function fallbackFromId(source: WorkSource, externalId: string): string {
       return `https://www.fanfiction.net/s/${externalId}/1/`;
     case 'wattpad':
       return `https://www.wattpad.com/story/${externalId}`;
+    case 'royalroad':
+      return `https://www.royalroad.com/fiction/${externalId}`;
     default:
       return externalId;
   }

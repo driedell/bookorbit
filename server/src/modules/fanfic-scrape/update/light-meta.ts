@@ -155,6 +155,8 @@ export function lightMetaFromDocument(source: WorkSource, doc: Document, pageUrl
       return lightMetaFromFfnDocument(doc, pageUrl);
     case 'wattpad':
       throw new Error('Wattpad light meta uses JSON API, not HTML document parse');
+    case 'royalroad':
+      throw new Error('Royal Road light meta is extension-owned; Nest adapters stay unused');
     default: {
       const exhaustive: never = source;
       throw new Error(`Unsupported source: ${String(exhaustive)}`);
