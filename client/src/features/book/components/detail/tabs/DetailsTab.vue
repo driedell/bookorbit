@@ -1835,38 +1835,6 @@ watch(
           <TooltipContent>{{ koboAnomaly.tooltip }}</TooltipContent>
         </Tooltip>
       </div>
-
-      <FanficWatchPanel
-        v-if="fanficCanWatch && storyGuideBesideCover === true"
-        layout="stack"
-        :show-link="false"
-        id-suffix="cover"
-        :book-id="book.id"
-        :link-url="fanficLinkUrl"
-        :can-watch="fanficCanWatch"
-        :enabled="fanficWatchEnabled"
-        :auto-pull="fanficAutoPull"
-        :update-available="fanficUpdateAvailable"
-        :new-content-unread="fanficNewContentUnread"
-        :pull-unsupported="fanficPullUnsupported"
-        :pull-pending="fanficPullPending"
-        :pull-busy="fanficPullBusy"
-        :pull-progress-stage="fanficPullProgressStage"
-        :pull-progress-detail="fanficPullProgressDetail"
-        :pull-progress-percent="fanficPullProgressPercent"
-        :pull-progress-current="fanficPullProgressCurrent"
-        :pull-progress-total="fanficPullProgressTotal"
-        :saving="fanficWatchSaving"
-        :pulling="fanficPulling"
-        :checking="fanficChecking"
-        :dismissing="fanficDismissing"
-        @toggle="handleFanficWatchToggle"
-        @toggle-auto-pull="handleFanficAutoPullToggle"
-        @pull="handleFanficPullUpdate"
-        @check="handleFanficCheckNow"
-        @dismiss="handleFanficDismiss"
-      />
-      <StoryGuideCard v-if="storyGuideBesideCover === true" :book-id="book.id" :book-title="book.title" />
     </div>
 
     <!-- Main column -->
@@ -2485,7 +2453,7 @@ watch(
       </BookEditionsCard>
 
       <FanficWatchPanel
-        v-if="fanficCanWatch && storyGuideBesideCover === false"
+        v-if="fanficCanWatch"
         layout="stack"
         :show-link="false"
         id-suffix="rail"
@@ -2514,7 +2482,7 @@ watch(
         @check="handleFanficCheckNow"
         @dismiss="handleFanficDismiss"
       />
-      <StoryGuideCard v-if="storyGuideBesideCover === false" :book-id="book.id" :book-title="book.title" />
+      <StoryGuideCard :book-id="book.id" :book-title="book.title" />
 
       <div v-if="filledCustomMetadata.length > 0" class="mt-6 pt-5 border-t border-border">
         <p class="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground mb-3">{{ t('book.detail.details.customMetadata') }}</p>
