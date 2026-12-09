@@ -20729,7 +20729,7 @@
     "shortDescription": "Detect updates; pull when you want a new EPUB.",
     "linkLabel": "Link",
     "watch": "Watch for Updates",
-    "autoPull": "Automatically pull updates",
+    "autoPull": "Auto Pull Updates",
     "autoPullEnabledToast": "Auto-pull enabled",
     "autoPullDisabledToast": "Auto-pull disabled",
     "newChapters": "Update available: new chapters on the source site. Pull to download them into your library.",

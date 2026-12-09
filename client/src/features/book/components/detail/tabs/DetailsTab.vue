@@ -1835,6 +1835,38 @@ watch(
           <TooltipContent>{{ koboAnomaly.tooltip }}</TooltipContent>
         </Tooltip>
       </div>
+
+      <FanficWatchPanel
+        v-if="fanficCanWatch && storyGuideBesideCover === true"
+        layout="stack"
+        :show-link="false"
+        id-suffix="cover"
+        :book-id="book.id"
+        :link-url="fanficLinkUrl"
+        :can-watch="fanficCanWatch"
+        :enabled="fanficWatchEnabled"
+        :auto-pull="fanficAutoPull"
+        :update-available="fanficUpdateAvailable"
+        :new-content-unread="fanficNewContentUnread"
+        :pull-unsupported="fanficPullUnsupported"
+        :pull-pending="fanficPullPending"
+        :pull-busy="fanficPullBusy"
+        :pull-progress-stage="fanficPullProgressStage"
+        :pull-progress-detail="fanficPullProgressDetail"
+        :pull-progress-percent="fanficPullProgressPercent"
+        :pull-progress-current="fanficPullProgressCurrent"
+        :pull-progress-total="fanficPullProgressTotal"
+        :saving="fanficWatchSaving"
+        :pulling="fanficPulling"
+        :checking="fanficChecking"
+        :dismissing="fanficDismissing"
+        @toggle="handleFanficWatchToggle"
+        @toggle-auto-pull="handleFanficAutoPullToggle"
+        @pull="handleFanficPullUpdate"
+        @check="handleFanficCheckNow"
+        @dismiss="handleFanficDismiss"
+      />
+      <StoryGuideCard v-if="storyGuideBesideCover === true" :book-id="book.id" :book-title="book.title" />
     </div>
 
     <!-- Main column -->
@@ -1927,7 +1959,7 @@ watch(
         </div>
       </div>
 
-      <!-- Format badges + provider links + fanfic Link; stacked Watch/Auto-pull and Pull/Dismiss wrap under via FanficWatchPanel -->
+      <!-- Format badges + provider links + fanfic Link chip (Watch/Scan sit above Story Guide) -->
       <div
         v-if="formatEntries.length || providerLinks.length || unlinkedCommunityBadges.length || fanficCanWatch"
         class="flex w-full flex-wrap items-center gap-2"
@@ -2054,8 +2086,11 @@ watch(
             </span>
           </span>
         </div>
-        <div v-if="fanficCanWatch" class="hidden sm:block w-px h-3.5 bg-border" />
+        <div v-if="fanficCanWatch && fanficLinkUrl" class="hidden sm:block w-px h-3.5 bg-border" />
         <FanficWatchPanel
+          layout="inline"
+          :show-controls="false"
+          id-suffix="link"
           :book-id="book.id"
           :link-url="fanficLinkUrl"
           :can-watch="fanficCanWatch"
@@ -2075,11 +2110,6 @@ watch(
           :pulling="fanficPulling"
           :checking="fanficChecking"
           :dismissing="fanficDismissing"
-          @toggle="handleFanficWatchToggle"
-          @toggle-auto-pull="handleFanficAutoPullToggle"
-          @pull="handleFanficPullUpdate"
-          @check="handleFanficCheckNow"
-          @dismiss="handleFanficDismiss"
         />
       </div>
 
@@ -2454,7 +2484,37 @@ watch(
         </template>
       </BookEditionsCard>
 
-      <StoryGuideCard :book-id="book.id" :book-title="book.title" />
+      <FanficWatchPanel
+        v-if="fanficCanWatch && storyGuideBesideCover === false"
+        layout="stack"
+        :show-link="false"
+        id-suffix="rail"
+        :book-id="book.id"
+        :link-url="fanficLinkUrl"
+        :can-watch="fanficCanWatch"
+        :enabled="fanficWatchEnabled"
+        :auto-pull="fanficAutoPull"
+        :update-available="fanficUpdateAvailable"
+        :new-content-unread="fanficNewContentUnread"
+        :pull-unsupported="fanficPullUnsupported"
+        :pull-pending="fanficPullPending"
+        :pull-busy="fanficPullBusy"
+        :pull-progress-stage="fanficPullProgressStage"
+        :pull-progress-detail="fanficPullProgressDetail"
+        :pull-progress-percent="fanficPullProgressPercent"
+        :pull-progress-current="fanficPullProgressCurrent"
+        :pull-progress-total="fanficPullProgressTotal"
+        :saving="fanficWatchSaving"
+        :pulling="fanficPulling"
+        :checking="fanficChecking"
+        :dismissing="fanficDismissing"
+        @toggle="handleFanficWatchToggle"
+        @toggle-auto-pull="handleFanficAutoPullToggle"
+        @pull="handleFanficPullUpdate"
+        @check="handleFanficCheckNow"
+        @dismiss="handleFanficDismiss"
+      />
+      <StoryGuideCard v-if="storyGuideBesideCover === false" :book-id="book.id" :book-title="book.title" />
 
       <div v-if="filledCustomMetadata.length > 0" class="mt-6 pt-5 border-t border-border">
         <p class="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground mb-3">{{ t('book.detail.details.customMetadata') }}</p>
