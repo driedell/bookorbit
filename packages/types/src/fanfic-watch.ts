@@ -179,10 +179,14 @@ export type FanficDetectCompleteRequest = {
 
 /** Optional Checking progress while the extension runs light-meta (POST /fanfic-detect/progress). */
 export type FanficDetectProgressRequest = {
-  libraryId: number;
+  /** When omitted, Nest no-ops (alarm backup without library scope). */
+  libraryId?: number;
+  running?: boolean;
   currentBookId?: number | null;
   pendingBookIds?: number[];
   checked?: number;
+  total?: number;
   updatesFound?: number;
   failed?: number;
+  detail?: string;
 };

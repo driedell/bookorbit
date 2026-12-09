@@ -5,7 +5,7 @@ import { SYSTEM_TIME_ZONE } from '../../common/utils/timezone.utils';
 export const FANFIC_DETECT_BATCH_SIZE = 50;
 
 /** Max watches leased to one extension claim call. */
-export const FANFIC_DETECT_CLAIM_BATCH_SIZE = 20;
+export const FANFIC_DETECT_CLAIM_BATCH_SIZE = 50;
 
 /** Default lease for a claimed light-meta batch (ms). */
 export const FANFIC_DETECT_CLAIM_LEASE_MS = 5 * 60 * 1000;

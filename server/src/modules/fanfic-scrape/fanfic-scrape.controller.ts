@@ -48,8 +48,8 @@ export class FanficScrapeController {
   }
 
   /**
-   * Browser-assisted AO3 light-meta after Nest Scan hits 429/timeout.
-   * Extension posts navigate/work HTML; Nest parses + report-update.
+   * Legacy AO3 browser-assisted light-meta (Nest-first Scan era).
+   * Hybrid Scan uses extension FANFIC_SCAN + report-update instead; endpoint kept for older clients.
    */
   @ResolvesMergedBook({ params: ['bookId'] })
   @Post('books/:bookId/fanfic-watch/assisted-light-meta')

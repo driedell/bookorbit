@@ -287,6 +287,9 @@ export class FanficScrapeService {
 
   /** Extension posts optional Checking progress while light-meta runs. */
   applyDetectProgress(user: RequestUser, dto: ProgressFanficDetectDto): LibraryFanficCheckStatus {
+    if (dto.libraryId == null) {
+      return idleLibraryCheckStatus(0);
+    }
     const lockKey = `${user.id}:${dto.libraryId}`;
     const status = this.libraryChecks.get(lockKey);
     if (!status || status.status !== 'running') {

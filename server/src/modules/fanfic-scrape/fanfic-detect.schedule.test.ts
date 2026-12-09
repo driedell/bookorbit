@@ -34,7 +34,7 @@ describe('shouldRunFanficDetect', () => {
 
 describe('hybrid detect claim constants', () => {
   it('keeps claim batches and leases bounded', () => {
-    expect(FANFIC_DETECT_CLAIM_BATCH_SIZE).toBe(20);
+    expect(FANFIC_DETECT_CLAIM_BATCH_SIZE).toBe(50);
     expect(FANFIC_DETECT_CLAIM_LEASE_MS).toBe(5 * 60 * 1000);
     expect(FANFIC_LIBRARY_SCAN_TIMEOUT_MS).toBe(15 * 60 * 1000);
   });
