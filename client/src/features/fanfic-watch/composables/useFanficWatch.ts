@@ -247,6 +247,14 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
         'fanficWatch.upsertFailed',
       )
       watchState.value = result
+      // Enabling auto-pull while Update available may enqueue pullRequestedAt; wake extension drain.
+      if (next && result.pullRequestedAt) {
+        wakeExtensionPullUpdate({
+          bookId: book.value.id,
+          linkUrl: result.sourceUrl ?? linkUrl.value,
+          libraryId: result.libraryId,
+        })
+      }
       return result
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to update auto-pull'
@@ -269,7 +277,7 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
         'fanficWatch.pullFailed',
       )
       watchState.value = result.watch
-      // Optional extension wake (legacy fallback). Nest owns scrape/EPUB/replace.
+      // Extension owns EPUB gather (nestOwnsPull false): wake FANFIC_PULL_WAKE / pending-pull drain.
       wakeExtensionPullUpdate({
         bookId: book.value.id,
         linkUrl: result.watch.sourceUrl ?? linkUrl.value,
@@ -295,10 +303,18 @@ export function useFanficWatch(book: Ref<BookDetail>, opts?: { onPullCompleted?:
     try {
       const result = await apiJson<FanficWatch>(`/api/v1/books/${book.value.id}/fanfic-watch/check`, { method: 'POST' }, 'fanficWatch.checkFailed')
       watchState.value = result
+      // Auto-pull may have set pullRequestedAt on Nest; wake extension immediately (do not wait for alarm).
+      if (result.pullRequestedAt) {
+        wakeExtensionPullUpdate({
+          bookId: book.value.id,
+          linkUrl: result.sourceUrl ?? linkUrl.value,
+          libraryId: result.libraryId,
+        })
+      }
       nudgeFanficUpdateBadgeRefresh()
       return result
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to scan FanFics'
+      error.value = err instanceof Error ? err.message : 'Failed to scan FanFic'
       throw err
     } finally {
       checking.value = false

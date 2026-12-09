@@ -248,6 +248,15 @@ export class FanficWatchService {
       if (existing) {
         const baselinesTouched = dto.baselineChapterCount !== undefined || dto.baselineUpdatedAt !== undefined || dto.baselineWordCount !== undefined;
         const nextAutoPull = dto.enabled === false ? false : dto.autoPull !== undefined ? dto.autoPull : existing.autoPull;
+        const enablingAutoPull = nextAutoPull === true && existing.autoPull !== true;
+        // Turning auto-pull on while Update available must enqueue; report-update only auto-queues on advance paths.
+        const shouldQueueOnEnableAutoPull =
+          enablingAutoPull &&
+          existing.updateAvailable === true &&
+          !existing.pullRequestedAt &&
+          dto.enabled !== false &&
+          placement.organizationMode !== 'book_per_file';
+        const now = new Date();
         row = await this.repo.update(existing.id, {
           enabled: dto.enabled,
           autoPull: nextAutoPull,
@@ -268,6 +277,7 @@ export class FanficWatchService {
                 ...this.clearedPullProgress(),
               }
             : {}),
+          ...(shouldQueueOnEnableAutoPull ? this.queuedPullFields(now) : {}),
         });
       } else {
         if (!dto.enabled) {
@@ -346,14 +356,24 @@ export class FanficWatchService {
       // that the extension missed must still flag when remote chapters exceed baseline.
       const advanced = this.didAdvance(existing, dto);
       if (!advanced) {
+        // Sticky Update available + autoPull must still enqueue if a prior report skipped auto-queue
+        // (e.g. queueAutoPull:false library assist, or autoPull turned on after the banner).
+        const shouldCatchUpAutoPull = this.shouldAutoQueuePull({
+          queueAutoPull,
+          autoPull: existing.autoPull,
+          pullRequestedAt: existing.pullRequestedAt,
+          organizationMode: placement.organizationMode,
+          updateSurfaced: existing.updateAvailable === true,
+        });
         const row = await this.repo.update(existing.id, {
           lastCheckedAt: now,
           ...remotePatch,
+          ...(shouldCatchUpAutoPull ? this.queuedPullFields(now) : {}),
         });
         const watch = this.toWatch(row, placement);
         await this.noteExtensionDetectProgress(bookId, user, watch);
         this.logger.log(
-          `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=false durationMs=${Date.now() - startedAt} - report fanfic update completed`,
+          `[${event}] [end] bookId=${bookId} userId=${user.id} advanced=false autoQueuedPull=${shouldCatchUpAutoPull} durationMs=${Date.now() - startedAt} - report fanfic update completed`,
         );
         return watch;
       }
@@ -361,8 +381,14 @@ export class FanficWatchService {
       const dismissed = this.isDismissed(existing, dto);
 
       const shouldNotify = !dismissed && !existing.updateAvailable;
-      const shouldAutoQueuePull =
-        queueAutoPull && shouldNotify && existing.autoPull === true && !existing.pullRequestedAt && placement.organizationMode !== 'book_per_file';
+      // Do not require shouldNotify: re-reports while updateAvailable is already sticky must still enqueue.
+      const shouldAutoQueuePull = this.shouldAutoQueuePull({
+        queueAutoPull,
+        autoPull: existing.autoPull,
+        pullRequestedAt: existing.pullRequestedAt,
+        organizationMode: placement.organizationMode,
+        updateSurfaced: !dismissed,
+      });
       const row = await this.repo.update(existing.id, {
         lastCheckedAt: now,
         ...(dto.site ? { site: dto.site } : {}),
@@ -378,18 +404,7 @@ export class FanficWatchService {
               dismissedRemoteChapterCount: null,
             }
           : {}),
-        ...(shouldAutoQueuePull
-          ? {
-              pullRequestedAt: now,
-              pullProgressStage: 'queued',
-              pullProgressDetail: null,
-              pullProgressPercent: null,
-              pullProgressCurrent: null,
-              pullProgressTotal: null,
-              pullProgressMode: null,
-              pullProgressAt: now,
-            }
-          : {}),
+        ...(shouldAutoQueuePull ? this.queuedPullFields(now) : {}),
       });
 
       if (shouldNotify) {
@@ -467,15 +482,7 @@ export class FanficWatchService {
     const row = await this.repo.update(existing.id, {
       sourceUrl,
       site: detectFanficSite(sourceUrl),
-      pullRequestedAt: now,
-      pullProgressStage: 'queued',
-      pullProgressDetail: null,
-      pullProgressPercent: null,
-      pullProgressCurrent: null,
-      pullProgressTotal: null,
-      // DB check allows null | offscreen | tab only (Nest Pull uses null until a migration adds 'server').
-      pullProgressMode: null,
-      pullProgressAt: now,
+      ...this.queuedPullFields(now),
     });
     const watch = this.toWatch(row, placement);
     // Extension owns Pull scrape/EPUB/replace (FANFIC_PULL_WAKE + pending-pull drain). Nest only enqueues.
@@ -766,6 +773,46 @@ export class FanficWatchService {
     if (existing.dismissedRemoteChapterCount == null) return false;
     if (dto.chapterCount == null) return true;
     return dto.chapterCount <= existing.dismissedRemoteChapterCount;
+  }
+
+  /**
+   * Extension owns EPUB gather: Nest only sets pullRequestedAt for pending-pull drain / FANFIC_PULL_WAKE.
+   * `updateSurfaced` is true when Update available is already sticky or this report will set it.
+   */
+  private shouldAutoQueuePull(opts: {
+    queueAutoPull: boolean;
+    autoPull: boolean;
+    pullRequestedAt: Date | null;
+    organizationMode: string;
+    updateSurfaced: boolean;
+  }): boolean {
+    return opts.queueAutoPull && opts.updateSurfaced && opts.autoPull === true && !opts.pullRequestedAt && opts.organizationMode !== 'book_per_file';
+  }
+
+  private queuedPullFields(
+    now: Date,
+  ): Pick<
+    NewFanficWatch,
+    | 'pullRequestedAt'
+    | 'pullProgressStage'
+    | 'pullProgressDetail'
+    | 'pullProgressPercent'
+    | 'pullProgressCurrent'
+    | 'pullProgressTotal'
+    | 'pullProgressMode'
+    | 'pullProgressAt'
+  > {
+    return {
+      pullRequestedAt: now,
+      pullProgressStage: 'queued',
+      pullProgressDetail: null,
+      pullProgressPercent: null,
+      pullProgressCurrent: null,
+      pullProgressTotal: null,
+      // DB check allows null | offscreen | tab only.
+      pullProgressMode: null,
+      pullProgressAt: now,
+    };
   }
 
   private buildUpdateMessage(dto: ReportFanficUpdateDto): string | undefined {

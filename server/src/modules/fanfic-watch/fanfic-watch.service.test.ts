@@ -419,6 +419,72 @@ describe('FanficWatchService.reportUpdate', () => {
     expect(watch.pullRequestedAt).toBeNull();
   });
 
+  it('catch-up auto-queues pull when updateAvailable is sticky even if remote no longer advances', async () => {
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: true,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      baselineChapterCount: 42,
+      baselineUpdatedAt: null,
+      baselineWordCount: null,
+      remoteChapterCount: 42,
+      dismissedRemoteChapterCount: null,
+      updateAvailable: true,
+      updateAvailableAt: new Date('2026-12-09T00:07:55.919Z'),
+      pullRequestedAt: null,
+    });
+
+    // Not advanced vs baseline, but Update available + autoPull and no pending pull.
+    const watch = await service.reportUpdate(5, user, { chapterCount: 42, site: 'ao3', unchanged: true });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        pullRequestedAt: expect.any(Date),
+        pullProgressStage: 'queued',
+      }),
+    );
+    expect(watch.pullRequestedAt).toBeTruthy();
+    expect(notifications.notify).not.toHaveBeenCalled();
+  });
+
+  it('auto-queues pull on re-advance even when updateAvailable was already true', async () => {
+    repo.findByUserAndBook.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      bookId: 5,
+      enabled: true,
+      autoPull: true,
+      sourceUrl: 'https://archiveofourown.org/works/94638931',
+      site: 'ao3',
+      baselineChapterCount: 40,
+      baselineUpdatedAt: null,
+      baselineWordCount: null,
+      remoteChapterCount: 42,
+      dismissedRemoteChapterCount: null,
+      updateAvailable: true,
+      updateAvailableAt: new Date('2026-12-09T00:07:55.919Z'),
+      pullRequestedAt: null,
+    });
+
+    const watch = await service.reportUpdate(5, user, { chapterCount: 43, site: 'ao3' });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        updateAvailable: true,
+        remoteChapterCount: 43,
+        pullRequestedAt: expect.any(Date),
+      }),
+    );
+    expect(watch.pullRequestedAt).toBeTruthy();
+    expect(notifications.notify).not.toHaveBeenCalled();
+  });
+
   it('does not advance when remote matches baseline', async () => {
     repo.findByUserAndBook.mockResolvedValue({
       id: 5,

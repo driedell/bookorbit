@@ -20771,9 +20771,9 @@
       "done": "Finishing…",
       "error": "Pull failed. Try again or check the extension."
     },
-    "checkNow": "Scan FanFics",
+    "checkNow": "Scan FanFic",
     "checking": "Scanning…",
-    "checkFailed": "Could not scan FanFics.",
+    "checkFailed": "Could not scan FanFic.",
     "checkOkToast": "No new chapters.",
     "checkUpdateToast": "Update available."
   }
